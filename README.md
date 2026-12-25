@@ -1,0 +1,105 @@
+# Doze
+
+A PC with a 286 for the Atari ST and [SpriNT](https://github.com/FrankBRetro), in a GEM window, full screen, or without GEM.
+It compiles 8086 and 286 code to 68000 code while it runs, and comes with FreeDOS and OpenGEM on a hard disk image.
+
+(C) 2026 Francis C Bullen. GPL-2.0-or-later, see `LICENSE`.
+
+## Start
+
+`DOZE.PRG` needs `C.IMG` beside it, and about 2 MB of free memory, better 3. Then, at the DOS prompt:
+
+    gem
+
+| Keys | |
+|---|---|
+| Control-Alternate-F | full screen; **Undo** comes back |
+| Control-Alternate-O | a floppy disk image for A: (`.IMG`, `.IMA`, `.ST`: sectors one after another) |
+| Control-Alternate-R | restart |
+| Control-Alternate-Q | quit |
+| Help | F11 |
+| ( on the number pad | Num Lock |
+
+All other keys go to the PC, with the characters of the ST's own keyboard layout. In the window the PC's mouse pointer is where GEM's is.
+OpenGEM wants quick double-clicks, about a fifth of a second.
+
+- **PC's colours** (16-colour screens): GEM's colours become the PC's while the window is in front.
+- **Pause in background**: the PC stands still, and needs no processor time, while another window is in front.
+- **Exact flags**: compiles every flag. Slower; try it if a program goes wrong.
+
+The settings are in `DOZE.INF`.
+
+### Screens
+
+The window works with 1, 2, 4 and 8 planes, and with 16 (`RRRRRGGG GG0BBBBB`) and 32 bits (`00 RR GG BB`) a pixel.
+Full screen: TT and Falcon 640 x 480 with 16 colours; ST colour 640 x 200 in four greys; ST mono 640 x 400. What does not fit follows the mouse.
+On a 1-plane screen OpenGEM is nicer with its black and white driver: put `disk/drivers/SDPSM9.VGA` into `C:\GEMAPPS\GEMSYS` instead of `SDPSC9.VGA`.
+
+### SpriNT
+
+Full screen gets a workspace of its own (`shel_write()` 0x57), so other programs go on running. If SpriNT gives none, Doze stays in its window and does not touch the hardware.
+When the PC only waits for a key, Doze gives nearly all its time away.
+
+### Without GEM
+
+Started from the AUTO folder or without an AES, Doze goes to full screen at once. It looks for `DOZE.INF` and `C.IMG` in the current folder and in `DOZE\`.
+
+## The PC
+
+Real mode only: 8086, 186 and 286 instructions, 640 KB, 64 KB more at FFFF:0010, no extended memory, no 287. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours.
+Hard disk C:, floppies A: and B:, mouse (INT 33), clock, speaker (as a tone of the sound chip). The BIOS is part of Doze; no ROM is needed.
+
+## Speed
+
+Measured in a simulator that counts 68000 cycles, while OpenGEM draws: about 210 cycles for an instruction of the PC, without showing the window. That is some 0.04 MIPS at 8 MHz: a real ST is far too slow for it.
+At 40 times an ST the title bar shows 1 to 1.2 MIPS, like a 286. Not measured on a real machine.
+
+For emulators: Doze clears the instruction cache (CACR, or CPUSHA on a 68040) after each piece of code that it writes.
+
+## Building
+
+    make                (SPASM=../spasm: the folder with spasm and spcc)
+    make disk           C.IMG from the folder disk/c
+    make test           starts FreeDOS and OpenGEM and compares compiled code with an interpreter
+
+| | |
+|---|---|
+| `src/jit.c`, `m68k.s` | the compiler, and what its code calls |
+| `src/interp.c`, `run.c` | rare instructions, and code that changes itself all the time |
+| `src/pc.c` | the BIOS, interrupts, disks, keyboard, mouse |
+| `src/video.c`, `vga.s` | the display's registers and planes |
+| `src/view.c` | the picture for the Atari's screen |
+| `src/main.c`, `full.c`, `hw.s` | GEM, full screen, keyboard |
+| `dos/`, `tools/` | the PC's MOUSE.COM, the boot record, the disk and font makers |
+| `tests/` | an 8086/286 interpreter with a VGA to compare with, and simulators of a 68000 and of GEM |
+
+## What is on the disk
+
+Free software, built from these sources without changes (Open Watcom), and from OpenGEM's own packages:
+
+| | |
+|---|---|
+| FreeDOS kernel, `SYS`, boot sector | <https://github.com/FDOS/kernel>, 4b1a88d, GPL 2 |
+| FreeCOM (`COMMAND.COM`) | <https://github.com/FDOS/freecom>, 352c845, GPL 2 |
+| `CHOICE` | <https://github.com/FDOS/choice>, fba7772 |
+| `DELTREE` | <https://github.com/FDOS/deltree>, ed47278 |
+| `FC` | <https://github.com/FDOS/fc>, 5591875 |
+| `FIND` | <https://github.com/FDOS/find>, a6e245d |
+| `LABEL` | <https://github.com/FDOS/label>, 21994ae |
+| `MEM` | <https://github.com/FDOS/mem>, 2b2c833 |
+| `MORE` | <https://github.com/FDOS/more>, a071c3b |
+| `MOVE` | <https://github.com/FDOS/move>, 44b6ad5 |
+| `SORT` | <https://github.com/FDOS/sort>, f55bb17 |
+| `XCOPY` | <https://github.com/FDOS/xcopy>, 0c11376 |
+| OpenGEM 7 RC3 by Shane Martin Coughlan and others, with its drivers | <https://github.com/shanecoughlan/OpenGEM>, GPL 2; `C:\GEMAPPS\LICENSE.TXT` |
+| `src/font.c` | made from OpenGEM's `STANDARD.PSF` |
+| `MOUSE.COM`, `mbr.bin` | Doze's own, `dos/` and `tools/` |
+
+If you pass the disk image on, pass these addresses or the sources on with it.
+
+## Tested
+
+In simulators only so far. FreeDOS and OpenGEM did the same as a plain interpreter: 1.2 million instructions compared block by block in five ways, and 21 million at each BIOS call, with all memory and the VGA's planes.
+The GEM program ran under a simulated GEM with 1 and 4 planes and with 16 and 32 bits a pixel, full screen as on an ST (colour, mono) and a TT, with a stand-in for SpriNT's calls, and without an AES.
+
+**Not yet tried:** Hatari, a real machine, SpriNT and SpriNTtoMac themselves, the Falcon's full screen, screens with 2 and 8 planes, sound, floppy images, and DOS programs other than those on the disk.

@@ -1,0 +1,10 @@
+run 230
+type gem
+run 700
+shot build/g1.ppm
+mouse -290 -230 0
+run 40
+shot build/g2.ppm
+mouse 60 0 0
+run 60
+shot build/g3.ppm

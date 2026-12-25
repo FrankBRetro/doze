@@ -1,0 +1,6 @@
+build/
+*.IMG
+DOZE.INF
+.DS_Store
+_to_delete/
+.pcgem-tmp.tgz
