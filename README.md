@@ -61,6 +61,7 @@ For emulators: Doze clears the instruction cache (CACR, or CPUSHA on a 68040) af
     make                (SPASM=../spasm: the folder with spasm and spcc)
     make disk           C.IMG from the folder disk/c
     make test           starts FreeDOS and OpenGEM and compares compiled code with an interpreter
+    make check          DOZETEST.TOS: the same without a second machine, for emulators; see tests/check.c
 
 | | |
 |---|---|
@@ -101,5 +102,6 @@ If you pass the disk image on, pass these addresses or the sources on with it.
 
 In simulators only so far. FreeDOS and OpenGEM did the same as a plain interpreter: 1.2 million instructions compared block by block in five ways, and 21 million at each BIOS call, with all memory and the VGA's planes.
 The GEM program ran under a simulated GEM with 1 and 4 planes and with 16 and 32 bits a pixel, full screen as on an ST (colour, mono) and a TT, with a stand-in for SpriNT's calls, and without an AES.
+Under SpriNT itself, in SpriNTtoMac (headless, 32 bits): OpenGEM in the window and in full screen, and `DOZETEST` with 3.4 MIPS on average without a JIT in SpriNTtoMac; on a Mac it has reported 138 MIPS.
 
-**Not yet tried:** Hatari, a real machine, SpriNT and SpriNTtoMac themselves, the Falcon's full screen, screens with 2 and 8 planes, sound, floppy images, and DOS programs other than those on the disk.
+**Not yet tried:** Hatari, a real machine, screens with 2 and 8 planes, sound, floppy images, and DOS programs other than those on the disk.

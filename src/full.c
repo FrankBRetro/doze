@@ -13,19 +13,19 @@ int video_kind, is_sprint; u8 in_full;
 #define R16(a) (*(volatile u16 *)(a))
 #define R32(a) (*(volatile long *)(a))
 static u8 *room, *shown; static int mono, seen, low, above; static long log_, phys;
-static int falcon_back;
+static int falcon_back, falcon_vga;
 
 long full_bytes(void) { return (video_kind >= 2 ? 153600L : Getrez() == 2 ? 38400L : 76800L) + 256; }
 /* the mode for SpriNT's shel_write(): as Getrez(), or for VsetMode() */
 static int falcon_mode(int small)
 {
-    if (falcon_back & 0x10) return small ? 0x192 : 0x1a;
+    if (falcon_vga) return small ? 0x192 : 0x1a;
     return small ? 0x82 | (falcon_back & 0x20) : 0x10a | (falcon_back & 0x20);  /* a television: 400 lines */
 }
 static int sprint_full(void)
 {
     int mode;
-    if (video_kind == 3) { falcon_back = (int)VsetMode(-1); mode = falcon_mode(0); } else mode = video_kind == 2 ? 4 : Getrez() == 2 ? 2 : 1;
+    if (video_kind == 3) { falcon_back = (int)VsetMode(-1); falcon_vga = VgetMonitor() == 2; mode = falcon_mode(0); } else mode = video_kind == 2 ? 4 : Getrez() == 2 ? 2 : 1;
     return shel_write(0x57, 6, 0x4000 | mode, "", "");
 }
 static void base(u8 *p)
@@ -65,7 +65,7 @@ static void fit(void)
         else if (!mono) R8(0xffff8260L) = low ? 0 : 1;
     }
     vplanes = mono ? 1 : low || video_kind >= 2 ? 4 : 2; vline = mono ? 80 : low ? 160 : 80L * vplanes;
-    seen = low ? 200 : mono || (video_kind == 3 && !(falcon_back & 0x10)) ? 400 : video_kind >= 2 ? 480 : 200;
+    seen = low ? 200 : mono || (video_kind == 3 && !falcon_vga) ? 400 : video_kind >= 2 ? 480 : 200;
     if (low && ph == 400) { vsmall = 1; view_size(); }
     above = ph < seen ? (seen - ph) / 2 : 0;
     vbuf = room + above * vline + (mono && pw == 320 ? 20 : 0); base(room);
@@ -83,12 +83,13 @@ static void follow(void)
 }
 int full_run(void)
 {
+    u8 rep;
     static u16 pal[16]; static long pal2[256]; int i, own = 0; u8 rez = 0, hi, mid, lo = 0, wide = 0, fine = 0, *mem; u16 ttrez = 0; long sp, last; void *old; u8 keep_small = vsmall;
     if (is_sprint)                                      /* a workspace with the machine for ourselves, or nothing */
     {
         own = sprint_full(); if (!own) return -1;
     }
-    else if (video_kind == 3) falcon_back = (int)VsetMode(-1);
+    else if (video_kind == 3) { falcon_back = (int)VsetMode(-1); falcon_vga = VgetMonitor() == 2; }
     else if (video_kind == 2 && Getrez() == 6) return -1;       /* the TT's big monitor has one mode only */
     mem = Mxalloc(full_bytes(), 0); if ((long)mem <= 0) mem = (u8 *)(Sversion() & 0xff ? 0 : Malloc(full_bytes()));        /* the display needs ST memory */
     if (!mem) { if (own) shel_write(0x57, 6, 0, "", ""); return -2; }
@@ -107,6 +108,8 @@ int full_run(void)
     fit(); mouse_x = mouse_y = 0; mouse_b = 0; keys_flush(); leave_full = 0;
     Bconout(4, 0x08);                                   /* the mouse tells how it moves */
     old = (void *)Setexc(0x46, ikbd_irq);
+    rep = R8(0x484); R8(0x484) = rep & ~2;              /* no key repeat, and nothing left for GEM */
+    while (Bconstat(2)) Bconin(2);
     pace_start(); last = 0;
     while (!leave_full && !quit)                        /* Undo */
     {
@@ -123,6 +126,7 @@ int full_run(void)
     }
     { long t = now(); while (leave_full && now() - t < 100 && kring[(u8)(khead - 1)] == 0x61) if (is_sprint) nap(); }           /* let go of the key */
     Setexc(0x46, old);
+    R8(0x484) = rep;
     Bconout(4, 0x08);
     sound_off(); Vsync();
     if (video_kind == 3)

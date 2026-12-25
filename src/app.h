@@ -22,7 +22,7 @@ void pc_rgb(int c, int *rgb);   /* colour c of the 16, 0-63 each */
 /* ---- hw.s */
 extern u8 kbd_on, hook_alive, leave_full, mouse_b; extern short mouse_x, mouse_y;
 extern u8 kring[256]; extern volatile u8 khead; extern void *kbd_old;
-void kbd_hook(void); void ikbd_irq(void); long ticks(void); void *Kbdvbase(void); long VsetMode(int m); long VsetScreen(void *l, void *p, int mode);
+void kbd_hook(void); void ikbd_irq(void); long ticks(void); void *Kbdvbase(void); long VsetMode(int m); long VgetMonitor(void); long VsetScreen(void *l, void *p, int mode);
 void nap(void); long Psignal(int sig, void *f); void Pterm(int code); int have_aes(void); void psg(int r, int v);
 /* ---- main.c */
 extern int video_kind;          /* _VDO: 0 ST, 1 STE, 2 TT, 3 Falcon */

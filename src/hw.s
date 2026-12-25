@@ -1,6 +1,7 @@
 ; Doze: keyboard, mouse, clock, a few system calls, and lines of planes
 ; Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE
 	section	text
+	xdef	_VgetMonitor
 	xdef	_nap,_Psignal,_Pterm,_Kbdvbase,_VsetMode,_VsetScreen,_Keytables,_have_aes,_ticks,_psg
 	xdef	_kbd_hook,_kbd_old,_ikbd_irq,_plane_line,_plane_get,_cell_plane,_deep_line,_deep_bits
 _Kbdvbase:
@@ -19,6 +20,13 @@ _Keytables:				; Keytbl(-1, -1, -1): the three tables of the keyboard
 	move.w	#16,-(sp)
 	trap	#14
 	lea	14(sp),sp
+	movem.l	(sp)+,d2/a2
+	rts
+_VgetMonitor:				; Falcon: 0 black and white, 1 RGB, 2 VGA, 3 television
+	movem.l	d2/a2,-(sp)
+	move.w	#89,-(sp)
+	trap	#14
+	addq.l	#2,sp
 	movem.l	(sp)+,d2/a2
 	rts
 _VsetMode:				; (mode); Falcon

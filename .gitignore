@@ -4,3 +4,5 @@ DOZE.INF
 .DS_Store
 _to_delete/
 .pcgem-tmp.tgz
+*TEST.TOS
+*TEST.LOG

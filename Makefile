@@ -13,6 +13,11 @@ disk:
 	python3 tools/mkdisk.py C.IMG 20 disk/boot/mbr.bin disk/boot/fat16.bin disk/c
 test:
 	SPASM="$(SPASM)" sh tests/run.sh
+check: DOZETEST.TOS
+DOZETEST.TOS: tests/check.c src/jit.c src/run.c src/interp.c src/pc.c src/video.c src/font.c src/m68k.s src/vga.s
+	@mkdir -p build
+	"$(SPASM)/bin/spcc" -quiet "-L$(SPASM)/lib" -o build/check.s tests/check.c src/jit.c src/run.c src/interp.c src/pc.c src/video.c src/font.c src/m68k.s src/vga.s
+	"$(SPASM)/bin/spasm" -quiet -align -nosym -DSTACK=16384 -Ftos -tos-flags=23 -o $@ build/check.s
 clean:
 	rm -rf build
-.PHONY: test clean disk
+.PHONY: check test clean disk
