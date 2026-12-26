@@ -62,6 +62,7 @@ extern u8 irqs;                 /* interrupts that wait: bit 0 timer, 1 keyboard
 extern long idles;              /* how often the PC has asked for a key that was not there, since it was set to 0 */
 void pc_init(void);
 void pc_boot(void);
+void pc_reset(void);            /* the same, by the reset line */
 void pc_trap(int n);            /* 0F FF n: the BIOS */
 int pc_int(void);               /* the number of an interrupt that is to be taken now, or -1. Only if IF is set */
 int pc_ready(void);             /* would pc_int give one? */
@@ -80,6 +81,8 @@ u32 dsk_size(int drive);        /* sectors; 0: no such drive. From the program a
 int dsk_io(int drive, int write, u32 lba, int n, u8 *p);
 void clock_now(int *t);         /* year month day hour minute second */
 void ram_changed(u32 a, u32 n); /* memory was written without the processor */
+
+int rom_write(u32 a, u32 n);    /* 1: that was ROM, and is as before */
 
 /* ---- video.c ---- */
 extern u8 vmode, vplanar;       /* the BIOS's mode; planar: A0000 goes through vga_rd and vga_wr */

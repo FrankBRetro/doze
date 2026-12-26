@@ -4,6 +4,7 @@
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE */
 #include "doze.h"
 #include "pm.h"
+#include "sys.h"
 #include "jit.h"
 #include <string.h>
 extern u16 fs16, gs16;
@@ -128,7 +129,7 @@ static void dos(int kind, u32 a, int ax, int bx, int es)        /* INT 21 for ou
 /* ---- the beginning and the end of a program ---- */
 int dpmi_2f(void)               /* INT 2F, real mode. 1: it was for us */
 {
-    if (!use386) return 0;
+    if (!use386 || full386) return 0;
     if (rAX == 0x1687 && level < 4) { rAX = 0; rBX = 1; rCX = (rCX & 0xff00) | 3; rDX = 0x5a; rSI = 0; sES = 0xf000; rDI = 0x1008; return 1; }
     if (rAX == 0x1680) { idles++; rAX = 0x1600; return 1; }
     return 0;
@@ -162,7 +163,7 @@ void dpmi_reset(void)
     static const u8 traps[] = { 0x0f,0xff,0x40,0xf4, 0xcb,0xf4,0xf4,0xf4, 0x0f,0xff,0x47,0xf4, 0x0f,0xff,0x48,0xf4, 0x0f,0xff,0x4a,0xf4, 0xcf,0xf4,0xf4,0xf4, 0xcd,0x21,0xf4 };
     int i; u32 a;
     memset(ldt, 0, sizeof ldt); nblk = level = depth = 0; pm = 0; for (i = 0; i < 16; i++) cb[i].to.sel = 0; for (i = 0; i < 8; i++) hi16[i] = 0; fs16 = gs16 = 0; fpu_reset();
-    if (!use386) return;
+    if (!use386 || full386) return;
     memcpy(ram + 0xf1000UL, traps, sizeof traps);
     for (i = 0; i < 16; i++) { a = 0xf1040UL + i * 4; ram[a] = 0x0f; ram[a + 1] = 0xff; ram[a + 2] = 0x44; }
     for (i = 0; i < 256; i++) { a = 0xf2000UL + i * 4; ram[a] = 0x0f; ram[a + 1] = 0xff; ram[a + 2] = 0x41; }

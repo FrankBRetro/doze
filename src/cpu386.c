@@ -4,9 +4,16 @@
 #include "doze.h"
 #include "jit.h"
 #include "pm.h"
+#include "sys.h"
+#define alu alu386
+#define incdec incdec386
+#define shift shift386
+#define shd shd386
+#define cond cond386
+#define szp szp386
 #include <string.h>
 C386 c3; u8 pm, use386; u16 hi16[8]; u32 ramsize = RAMSIZE, mapsize = RAMSIZE / 8;
-u16 fs16, gs16;
+u16 fs16, gs16; u32 fl386;
 static u8 real;                 /* an instruction of real mode */
 #define EAX c3.r[0]
 #define ECX c3.r[1]
@@ -112,8 +119,8 @@ static void pe(u32 v, int z) { if (m_mod == 3) setr(m_rm, v, z); else wm(m_a, v,
 static const u32 msk[3] = { 0xff, 0xffff, 0xffffffffUL }, top[3] = { 0x80, 0x8000, 0x80000000UL };
 static int par(u32 v) { int x = (int)(v & 255); x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return x & 1 ? 0 : P; }
 static void fl(u32 mask, u32 v) { c3.fl = (c3.fl & ~mask) | (v & mask); }
-static u32 szp(u32 v, int z) { return (v & msk[z] ? 0 : Z) | (v & top[z] ? S : 0) | par(v); }
-static u32 alu(int op, u32 a, u32 b, int z)
+u32 szp(u32 v, int z) { return (v & msk[z] ? 0 : Z) | (v & top[z] ? S : 0) | par(v); }
+u32 alu(int op, u32 a, u32 b, int z)
 {
     u32 r, c = c3.fl & 1, m = msk[z], h = top[z], cy; a &= m; b &= m;
     switch (op)
@@ -126,12 +133,12 @@ static u32 alu(int op, u32 a, u32 b, int z)
     }
     fl(C | O | S | Z | P | A, szp(r, z)); return r;
 }
-static u32 incdec(u32 a, int down, int z)
+u32 incdec(u32 a, int down, int z)
 {
     u32 r = (down ? a - 1 : a + 1) & msk[z]; a &= msk[z];
     fl(O | S | Z | P | A, szp(r, z) | (down ? a == top[z] : r == top[z] ? 1 : 0) * O | ((a ^ r) & 16)); return r;
 }
-static u32 shift(int op, u32 v, int n, int z)
+u32 shift(int op, u32 v, int n, int z)
 {
     u32 m = msk[z], h = top[z], old; int b = 8 << z, c = (int)(c3.fl & 1), o, i, t;
     n &= 31; if (!n) return v; v &= m; old = v;
@@ -154,14 +161,14 @@ static u32 shift(int op, u32 v, int n, int z)
     fl(C | O | S | Z | P | A, szp(v, z) | c | o); return v;
 }
 /* SHLD and SHRD: v moves, w comes in */
-static u32 shd(int right, u32 v, u32 w, int n, int z)
+u32 shd(int right, u32 v, u32 w, int n, int z)
 {
     u32 r; int b = 8 << z, c; n &= 31; if (!n) return v; v &= msk[z]; w &= msk[z];
     if (z == 1 && n > 16) { u32 t = v; v = w; w = t; n -= 16; }
     if (right) { c = (int)(v >> (n - 1) & 1); r = n < b ? v >> n | w << (b - n) : w; } else { c = (int)(v >> (b - n) & 1); r = n < b ? v << n | w >> (b - n) : w; }
     r &= msk[z]; fl(C | O | S | Z | P | A, szp(r, z) | c | ((v ^ r) & top[z] ? O : 0)); return r;
 }
-static int cond(int k)
+int cond(int k)
 {
     u32 f = c3.fl; int r = 0;
     switch (k >> 1) { case 0: r = !!(f & O); break; case 1: r = !!(f & C); break; case 2: r = !!(f & Z); break; case 3: r = !!(f & (C | Z)); break; case 4: r = !!(f & S); break; case 5: r = !!(f & P); break; case 6: r = !(f & S) != !(f & O); break; case 7: r = (f & Z) || !(f & S) != !(f & O); break; }

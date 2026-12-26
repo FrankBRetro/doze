@@ -3,6 +3,7 @@
 #include "doze.h"
 #include "jit.h"
 #include "pm.h"
+#include "sys.h"
 
 /* another kind of screen: memory at A0000 is planes, or is not */
 static void screen(void)
@@ -34,8 +35,8 @@ int pc_memory(void *(*want)(long n), long ext)
 {
     u8 *p; ext &= ~0xffffL; if (!cpu020) ext = 0;
     ramsize = RAMSIZE + ext; mapsize = ramsize >> 3;
-    p = want(ramsize + 32); if (!p) return 0;
-    ram = (u8 *)(((long)p + 31) & ~31L); vplane = want(262144L); p = want(mapsize + 68); jit_tabs = want(65536L); if (!vplane || !p || !jit_tabs) return 0;
+    p = want(ramsize + 4096 + 32);     /* a page more: see fpu() in sys386.c */ if (!p) return 0;
+    ram = (u8 *)(((long)p + 31) & ~31L); vplane = want(262144L); p = want(mapsize + 580); jit_tabs = want(65536L); if (!vplane || !p || !jit_tabs) return 0;
     codemap = (u8 *)(((long)p + 3) & ~3L);
     if (ext)
     {
@@ -74,6 +75,15 @@ void pc_run(int n)
     ctx.cyc = (short)n;
     while (ctx.cyc >= 0 && !quit_pc)
     {
+        if (sys_again) { pc_reset(); if (pm) return; }
+        if (full386)
+        {
+            int was = ctx.cyc; u8 v = vplanar;
+            if (pm) { ctx.cyc = (short)(sys_run(was + 1) - 1); if (v != vplanar) screen(); }
+            else { if (cpu.fl & F_I && (k = pc_int()) >= 0) { int_to(k); halted = 0; } if (!halted) { ctx.pend = (u16)pc_ready(); run_cpu(); } }
+            hw_ran(was - ctx.cyc); if (halted && !hw_ready()) return;
+            continue;
+        }
         if ((pm ? (int)c3.fl : cpu.fl) & F_I && (k = pc_int()) >= 0) { if (!dpmi_irq(k)) int_to(k); halted = 0; }
         if (halted) return;
         ctx.pend = (u16)pc_ready(); if (pm) run386(); else run_cpu();

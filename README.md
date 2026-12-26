@@ -39,6 +39,15 @@ Needs a 68020 or better and 8 MB or more of free memory: Doze takes 16 MB for th
 A DPMI host (version 0.9) is part of the PC: INT 2F with AX=1687 finds it, and programs do not need `CWSDPMI.EXE`. Protected mode has selectors with a beginning, but no limits, no paging and no protection: a program with a wild pointer can do harm to Doze.
 There is no XMS and no EMS. The 387 counts with 64 bits instead of 80, and is interpreted: slow.
 
+### 386, the whole machine
+
+The other 386 in the menu PC (`machine=1` in `DOZE.INF`), for operating systems and memory managers. It has what a 386 has: segment limits and access rights, four rings, gates, task switches, paging, virtual 8086 mode, and faults after which the instruction is tried again; from the 486 it has the WP bit and the AC flag.
+Around it are the chips that such systems program themselves: two interrupt controllers, the timer, the keyboard controller with a PS/2 mouse, the CMOS clock, and the hard disk as an IDE drive. All extended memory is reported by the BIOS, and the ROM cannot be written to.
+
+Doze's own DPMI host is off here: DOS programs that want DPMI need `CWSDPMI.EXE` or another host. HIMEM and EMM386 kinds of programs can be loaded.
+**It is slow:** real mode is still compiled, but all protected and virtual 8086 code is interpreted, some 150 times slower than compiled code. A PC slower than 1 MIPS also gets a slower clock, or it would do nothing else than count its ticks.
+There is no graphics card but a plain VGA, no floppy controller (floppies work through the BIOS only), no sound card, no CD and no network.
+
 ### Screens
 
 The window works with 1, 2, 4 and 8 planes, and with 16 (`RRRRRGGG GG0BBBBB`) and 32 bits (`00 RR GG BB`) a pixel.
@@ -81,6 +90,8 @@ A long is read and turned round in four instructions: `move.l`, `ror.w #8`, `swa
 | `src/jit.c`, `m68k.s` | the compiler, and what its code calls |
 | `src/jit3.c`, `m386.s` | the same for code with 32 bits |
 | `src/cpu386.c`, `fpu.c` | an interpreter for the 386, and the 387 |
+| `src/sys386.c`, `sys.s` | the whole 386, with protection and paging |
+| `src/hw386.c` | the chips for it: interrupts, timer, keyboard, IDE |
 | `src/dpmi.c` | the DPMI host: selectors, memory, calls between the modes |
 | `src/interp.c`, `run.c` | rare instructions, and code that changes itself all the time |
 | `src/pc.c` | the BIOS, interrupts, disks, keyboard, mouse |
@@ -123,4 +134,8 @@ Under SpriNT itself, in SpriNTtoMac (headless, 32 bits): OpenGEM in the window a
 The 386: 5.8 million random instructions did the same as a real x86 processor, and 2.8 million of the 387 (but for numbers near 1e-308); then about 150,000 pieces of random code did the same compiled and interpreted.
 FView (GIF, PNG, JPEG, PDF), Fbench (all tests), EdWord, FArchive (only started) and a GEM program with 4 MB of its own ran under OpenGEM with it, in SpriNTtoMac (headless), too. None of them comes with Doze.
 
-**Not yet tried:** Hatari, a real machine, screens with 2 and 8 planes, sound, floppy images, DOS programs other than those on the disk, DPMI programs with 16 bits, and what a program does after a fault in protected mode.
+The whole machine: the test program test386.asm (<https://github.com/barotto/test386.asm>, not part of Doze) runs to its end, and what it prints is the same as its reference, byte by byte. FreeDOS runs with HimemX and JEMM386 in virtual 8086 mode, and with them OpenGEM, and FView, EdWord and Fbench with CWSDPMI and its paging.
+Linux 4.14 (made for a 486) starts, runs several programs with memory and a 387 of their own, ends one that writes where it may not, and reads and writes a VFAT disk.
+**Windows has not been tried.**
+
+**Not yet tried:** Hatari, a real machine, screens with 2 and 8 planes, sound, floppy images, DOS programs other than those on the disk, DPMI programs with 16 bits, and what a DPMI program does after a fault.

@@ -1,6 +1,9 @@
 /* Doze: the PC's display: CGA and VGA as far as programs under DOS need them, and INT 10
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE */
 #include "doze.h"
+#include "pm.h"
+#include "sys.h"
+#define M(a) (*(full386 ? sys_bios(a) : ram + (a)))
 #include <string.h>
 
 u8 vmode, vplanar, vdirty; u16 vstart; u8 vga_pal[16], dac[256][3]; u8 *vplane;
@@ -90,22 +93,22 @@ void vsize(int *w, int *h, int *planes)
 
 /* ---- text ---- */
 static u32 tpage(int p) { return (vmode == 7 ? 0xb0000L : 0xb8000L) + (u32)p * rdw(BDA + 0x4c); }
-#define COLS ram[BDA + 0x4a]
-#define ROWS (ram[BDA + 0x84] + 1)
+#define COLS M(BDA + 0x4a)
+#define ROWS (M(BDA + 0x84) + 1)
 #define TEXT (vmode < 4 || vmode == 7)
-static void cursor(int p, int x, int y) { ram[BDA + 0x50 + p * 2] = (u8)x; ram[BDA + 0x51 + p * 2] = (u8)y; if (p == ram[BDA + 0x62]) { u16 o = (u16)(rdw(BDA + 0x4e) / 2 + y * COLS + x); crtc[14] = (u8)(o >> 8); crtc[15] = (u8)o; } }
+static void cursor(int p, int x, int y) { M(BDA + 0x50 + p * 2) = (u8)x; M(BDA + 0x51 + p * 2) = (u8)y; if (p == M(BDA + 0x62)) { u16 o = (u16)(rdw(BDA + 0x4e) / 2 + y * COLS + x); crtc[14] = (u8)(o >> 8); crtc[15] = (u8)o; } }
 static void pixel(int x, int y, int c)
 {
     u32 a;
     if (vplanar) { a = (u32)y * rdw(BDA + 0x4a) + (x >> 3); if (a < 65536L) { u8 *p = vplane + (a << 2); int m = 128 >> (x & 7), i; for (i = 0; i < 4; i++) if (c & 128) { if (c >> i & 1) p[i] ^= m; } else if (c >> i & 1) p[i] |= m; else p[i] &= ~m; } return; }
-    if (vmode == 6) { a = 0xb8000L + (y & 1 ? 0x2000 : 0) + (y >> 1) * 80 + (x >> 3); if (c & 1) ram[a] |= 128 >> (x & 7); else ram[a] &= ~(128 >> (x & 7)); return; }
-    if (vmode == 0x11) { a = 0xa0000L + (u32)y * 80 + (x >> 3); if (c & 1) ram[a] |= 128 >> (x & 7); else ram[a] &= ~(128 >> (x & 7)); return; }
-    if (vmode == 0x13) { ram[0xa0000L + (u32)y * 320 + x] = (u8)c; return; }
-    if (vmode == 4 || vmode == 5) { int s = 6 - (x & 3) * 2; a = 0xb8000L + (y & 1 ? 0x2000 : 0) + (y >> 1) * 80 + (x >> 2); ram[a] = (u8)((ram[a] & ~(3 << s)) | (c & 3) << s); }
+    if (vmode == 6) { a = 0xb8000L + (y & 1 ? 0x2000 : 0) + (y >> 1) * 80 + (x >> 3); if (c & 1) M(a) |= 128 >> (x & 7); else M(a) &= ~(128 >> (x & 7)); return; }
+    if (vmode == 0x11) { a = 0xa0000L + (u32)y * 80 + (x >> 3); if (c & 1) M(a) |= 128 >> (x & 7); else M(a) &= ~(128 >> (x & 7)); return; }
+    if (vmode == 0x13) { M(0xa0000L + (u32)y * 320 + x) = (u8)c; return; }
+    if (vmode == 4 || vmode == 5) { int s = 6 - (x & 3) * 2; a = 0xb8000L + (y & 1 ? 0x2000 : 0) + (y >> 1) * 80 + (x >> 2); M(a) = (u8)((M(a) & ~(3 << s)) | (c & 3) << s); }
 }
 static void glyph(int c, int x, int y, int col)
 {
-    int h = ram[BDA + 0x85], i, k; const u8 *f = h == 8 ? font8[c & 255] : font16[c & 255];
+    int h = M(BDA + 0x85), i, k; const u8 *f = h == 8 ? font8[c & 255] : font16[c & 255];
     if (!col) col = 15;
     for (i = 0; i < h; i++) for (k = 0; k < 8; k++) if (f[i] >> (7 - k) & 1) pixel(x * 8 + k, y * h + i, col); else if (!(col & 128)) pixel(x * 8 + k, y * h + i, 0);
 }
@@ -114,28 +117,28 @@ static void scroll(int n, int at, int x0, int y0, int x1, int y1, int up)
     int y, x, h = y1 - y0 + 1; u32 b;
     if (!TEXT)
     {
-        if (n == 0 || n >= h) { int c = ram[BDA + 0x85]; int yy, xx; for (yy = y0 * c; yy < (y1 + 1) * c; yy++) for (xx = x0 * 8; xx < (x1 + 1) * 8; xx++) pixel(xx, yy, at & 15); }
+        if (n == 0 || n >= h) { int c = M(BDA + 0x85); int yy, xx; for (yy = y0 * c; yy < (y1 + 1) * c; yy++) for (xx = x0 * 8; xx < (x1 + 1) * 8; xx++) pixel(xx, yy, at & 15); }
         return;
     }
     if (x1 >= COLS) x1 = COLS - 1; if (y1 >= ROWS) y1 = ROWS - 1; h = y1 - y0 + 1;
-    b = tpage(ram[BDA + 0x62]); if (n == 0 || n > h) n = h;
+    b = tpage(M(BDA + 0x62)); if (n == 0 || n > h) n = h;
     for (y = 0; y < h; y++)
     {
-        int to = up ? y0 + y : y1 - y, from = up ? to + n : to - n; u8 *d = ram + b + ((u32)to * COLS + x0) * 2, *s = ram + b + ((long)from * COLS + x0) * 2;
+        int to = up ? y0 + y : y1 - y, from = up ? to + n : to - n; u8 *d = &M(b + ((u32)to * COLS + x0) * 2), *s = &M(b + ((u32)from * COLS + x0) * 2);
         if (y + n < h) memmove(d, s, (x1 - x0 + 1) * 2);
         else for (x = x0; x <= x1; x++) { *d++ = ' '; *d++ = (u8)at; }
     }
 }
 void tty(int c)
 {
-    int p = ram[BDA + 0x62], x = ram[BDA + 0x50 + p * 2], y = ram[BDA + 0x51 + p * 2];
+    int p = M(BDA + 0x62), x = M(BDA + 0x50 + p * 2), y = M(BDA + 0x51 + p * 2);
     if (c == 7) return; if (c == 8) { if (x) x--; } else if (c == 13) x = 0; else if (c == 10) y++;
     else
     {
-        if (TEXT) ram[tpage(p) + ((u32)y * COLS + x) * 2] = (u8)c; else glyph(c, x, y, (int)rBL);
+        if (TEXT) M(tpage(p) + ((u32)y * COLS + x) * 2) = (u8)c; else glyph(c, x, y, (int)rBL);
         if (++x == COLS) { x = 0; y++; }
     }
-    if (y >= ROWS) { y = ROWS - 1; scroll(1, TEXT ? ram[tpage(p) + ((u32)y * COLS + x) * 2 + 1] : 0, 0, 0, COLS - 1, ROWS - 1, 1); }
+    if (y >= ROWS) { y = ROWS - 1; scroll(1, TEXT ? M(tpage(p) + ((u32)y * COLS + x) * 2 + 1) : 0, 0, 0, COLS - 1, ROWS - 1, 1); }
     cursor(p, x, y);
 }
 static const u8 ega16[16][3] = { {0,0,0}, {0,0,42}, {0,42,0}, {0,42,42}, {42,0,0}, {42,0,42}, {42,21,0}, {42,42,42}, {21,21,21}, {21,21,63}, {21,63,21}, {21,63,63}, {63,21,21}, {63,21,63}, {63,63,21}, {63,63,63} };
@@ -154,13 +157,13 @@ static void set_mode(int m)
     if (m > 0x13 || (m > 7 && m < 13)) return;
     vmode = (u8)m; vplanar = m == 13 || m == 14 || m == 15 || m == 16 || m == 18; vstart = 0; vdirty = 1;
     for (i = 0; i < 16; i++) gc[i] = 0; gc[8] = 255; gc[7] = 15; seq[2] = 15; crtc[12] = crtc[13] = 0; seq[4] = 6; gc[6] = 5; regs();
-    ram[BDA + 0x49] = (u8)m; ram[BDA + 0x4a] = m == 0 || m == 1 || m == 4 || m == 5 || m == 13 || m == 19 ? 40 : 80; ram[BDA + 0x4b] = 0; wrw(BDA + 0x4c, m < 2 ? 2048 : m < 4 || m == 7 ? 4096 : 0x4000); wrw(BDA + 0x4e, 0); wrw(BDA + 0x60, 0x0607);
-    for (i = 0; i < 16; i++) ram[BDA + 0x50 + i] = 0;
-    ram[BDA + 0x62] = 0; wrw(BDA + 0x63, m == 7 ? 0x3b4 : 0x3d4); ram[BDA + 0x84] = m == 17 || m == 18 ? 29 : 24; ram[BDA + 0x85] = m >= 17 && m < 19 ? 16 : m >= 4 && m != 7 && m != 16 && m != 15 ? 8 : m < 16 && m != 15 ? 16 : 14; if (m == 15 || m == 16) ram[BDA + 0x85] = 8;
-    ram[BDA + 0x87] = 0x60; ram[BDA + 0x88] = 9; ram[BDA + 0x89] = 0x11; ram[BDA + 0x8a] = 8;
+    M(BDA + 0x49) = (u8)m; M(BDA + 0x4a) = m == 0 || m == 1 || m == 4 || m == 5 || m == 13 || m == 19 ? 40 : 80; M(BDA + 0x4b) = 0; wrw(BDA + 0x4c, m < 2 ? 2048 : m < 4 || m == 7 ? 4096 : 0x4000); wrw(BDA + 0x4e, 0); wrw(BDA + 0x60, 0x0607);
+    for (i = 0; i < 16; i++) M(BDA + 0x50 + i) = 0;
+    M(BDA + 0x62) = 0; wrw(BDA + 0x63, m == 7 ? 0x3b4 : 0x3d4); M(BDA + 0x84) = m == 17 || m == 18 ? 29 : 24; M(BDA + 0x85) = m >= 17 && m < 19 ? 16 : m >= 4 && m != 7 && m != 16 && m != 15 ? 8 : m < 16 && m != 15 ? 16 : 14; if (m == 15 || m == 16) M(BDA + 0x85) = 8;
+    M(BDA + 0x87) = 0x60; M(BDA + 0x88) = 9; M(BDA + 0x89) = 0x11; M(BDA + 0x8a) = 8;
     colours();
     if (keep) return;
-    if (TEXT) { u8 *p = ram + (m == 7 ? 0xb0000L : 0xb8000L); for (i = 0; i < 16384; i++) { *p++ = ' '; *p++ = 7; } }
+    if (TEXT) { u32 b = m == 7 ? 0xb0000L : 0xb8000L; for (i = 0; i < 16384; i++) { M(b + i * 2UL) = ' '; M(b + i * 2UL + 1) = 7; } }
     else if (vplanar) memset(vplane, 0, 262144L); else if (m < 8) memset(ram + 0xb8000L, 0, 32768L); else memset(ram + 0xa0000L, 0, 65536L);
 }
 void video_reset(void) { set_mode(3); }
@@ -173,14 +176,14 @@ void int10(void)
     case 1: wrw(BDA + 0x60, (int)rCX); vdirty = 1; break;
     case 2: cursor(p, (int)rDL, (int)rDH); break;
     case 3: rCX = rdw(BDA + 0x60); rDX = rdw(BDA + 0x50 + p * 2); break;
-    case 5: ram[BDA + 0x62] = (u8)(al & 7); wrw(BDA + 0x4e, (al & 7) * rdw(BDA + 0x4c)); vstart = (u16)(rdw(BDA + 0x4e) / 2); vdirty = 1; break;
+    case 5: M(BDA + 0x62) = (u8)(al & 7); wrw(BDA + 0x4e, (al & 7) * rdw(BDA + 0x4c)); vstart = (u16)(rdw(BDA + 0x4e) / 2); vdirty = 1; break;
     case 6: case 7: scroll(al, (int)rBH, (int)rCL, (int)rCH, (int)rDL, (int)rDH, f == 6); break;
-    case 8: if (TEXT) rAX = rdw(tpage(p) + ((u32)ram[BDA + 0x51 + p * 2] * COLS + ram[BDA + 0x50 + p * 2]) * 2); else rAX = 0; break;
+    case 8: if (TEXT) rAX = rdw(tpage(p) + ((u32)M(BDA + 0x51 + p * 2) * COLS + M(BDA + 0x50 + p * 2)) * 2); else rAX = 0; break;
     case 9: case 10:
-        x = ram[BDA + 0x50 + p * 2]; y = ram[BDA + 0x51 + p * 2];
+        x = M(BDA + 0x50 + p * 2); y = M(BDA + 0x51 + p * 2);
         for (i = 0; i < (int)rCX; i++)
         {
-            if (TEXT) { a = tpage(p) + ((u32)y * COLS + x + i) * 2; if (a < 0xc0000L) { ram[a] = (u8)al; if (f == 9) ram[a + 1] = (u8)rBL; } }
+            if (TEXT) { a = tpage(p) + ((u32)y * COLS + x + i) * 2; if (a < 0xc0000L) { M(a) = (u8)al; if (f == 9) M(a + 1) = (u8)rBL; } }
             else if (x + i < COLS) glyph(al, x + i, y, (int)rBL);
         }
         break;
@@ -188,26 +191,26 @@ void int10(void)
     case 12: pixel((int)rCX, (int)rDX, al); break;
     case 13: rAX = (rAX & 0xff00); break;
     case 14: tty(al); break;
-    case 15: rAX = (u32)COLS << 8 | vmode; rBX = (rBX & 255) | (u32)ram[BDA + 0x62] << 8; break;
+    case 15: rAX = (u32)COLS << 8 | vmode; rBX = (rBX & 255) | (u32)M(BDA + 0x62) << 8; break;
     case 16:
         switch (al)
         {
         case 0: if (rBL < 16) vga_pal[rBL] = attr[rBL] = rBH & 63; break;
-        case 2: a = LIN(sES, rDX); for (i = 0; i < 16; i++) vga_pal[i] = attr[i] = ram[a + i] & 63; break;
+        case 2: a = LIN(sES, rDX); for (i = 0; i < 16; i++) vga_pal[i] = attr[i] = M(a + i) & 63; break;
         case 7: rBX = (rBX & 255) | (u32)attr[rBL & 31] << 8; break;
         case 0x10: dac[rBL][0] = rDH & 63; dac[rBL][1] = rCH & 63; dac[rBL][2] = rCL & 63; break;
-        case 0x12: a = LIN(sES, rDX); for (i = 0; i < (int)rCX; i++) { dac[(rBX + i) & 255][0] = ram[a++] & 63; dac[(rBX + i) & 255][1] = ram[a++] & 63; dac[(rBX + i) & 255][2] = ram[a++] & 63; } break;
+        case 0x12: a = LIN(sES, rDX); for (i = 0; i < (int)rCX; i++) { dac[(rBX + i) & 255][0] = M(a++) & 63; dac[(rBX + i) & 255][1] = M(a++) & 63; dac[(rBX + i) & 255][2] = M(a++) & 63; } break;
         case 0x15: rDX = (u32)dac[rBL][0] << 8; rCX = (u32)dac[rBL][1] << 8 | dac[rBL][2]; break;
-        case 0x17: a = LIN(sES, rDX); for (i = 0; i < (int)rCX; i++) { ram[a++] = dac[(rBX + i) & 255][0]; ram[a++] = dac[(rBX + i) & 255][1]; ram[a++] = dac[(rBX + i) & 255][2]; } break;
+        case 0x17: a = LIN(sES, rDX); for (i = 0; i < (int)rCX; i++) { M(a++) = dac[(rBX + i) & 255][0]; M(a++) = dac[(rBX + i) & 255][1]; M(a++) = dac[(rBX + i) & 255][2]; } break;
         }
         vdirty = 1; break;
     case 17:
-        if (al == 0x30) { sES = 0xf000; rBP = rBH == 3 ? 0x9000 : rBH == 1 || rBH == 0 ? rBH == 0 ? 0x9400 : 0xa000 : 0xa000; rCX = ram[BDA + 0x85]; rDX = (rDX & 0xff00) | ram[BDA + 0x84]; }
+        if (al == 0x30) { sES = 0xf000; rBP = rBH == 3 ? 0x9000 : rBH == 1 || rBH == 0 ? rBH == 0 ? 0x9400 : 0xa000 : 0xa000; rCX = M(BDA + 0x85); rDX = (rDX & 0xff00) | M(BDA + 0x84); }
         break;
     case 18: if (rBL == 0x10) { rBX = 3; rCX = 9; } else if (rBL >= 0x30 && rBL <= 0x36) rAX = 0x1212; break;
     case 19:
-        { int n = (int)rCX, x0, y0; a = LIN(sES, rBP); x0 = ram[BDA + 0x50 + p * 2]; y0 = ram[BDA + 0x51 + p * 2]; cursor(p, (int)rDL, (int)rDH);
-          while (n--) { int c = ram[a++], at = al & 2 ? ram[a++] : (int)rBL; if (c > 13 || (c != 7 && c != 8 && c != 10 && c != 13)) if (TEXT) ram[tpage(p) + ((u32)ram[BDA + 0x51 + p * 2] * COLS + ram[BDA + 0x50 + p * 2]) * 2 + 1] = (u8)at; tty(c); }
+        { int n = (int)rCX, x0, y0; a = LIN(sES, rBP); x0 = M(BDA + 0x50 + p * 2); y0 = M(BDA + 0x51 + p * 2); cursor(p, (int)rDL, (int)rDH);
+          while (n--) { int c = M(a++), at = al & 2 ? M(a++) : (int)rBL; if (c > 13 || (c != 7 && c != 8 && c != 10 && c != 13)) if (TEXT) M(tpage(p) + ((u32)M(BDA + 0x51 + p * 2) * COLS + M(BDA + 0x50 + p * 2)) * 2 + 1) = (u8)at; tty(c); }
           if (!(al & 1)) cursor(p, x0, y0); break; }
     case 0x1a: if (al == 0) { rAX = 0x101a; rAX = 0x001a; rBX = 8; } else rAX = 0x001a; break;
     }

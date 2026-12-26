@@ -1,8 +1,9 @@
-/* Doze without a screen, for the tests: TESTER.TOS image slices [flags]   flags: 3 a 386, s one instruction a block, e exact flags, u blocks are not joined, 2 for a 68020
+/* Doze without a screen, for the tests: TESTER.TOS image slices [flags]   flags: 3 a 386, s one instruction a block, e exact flags, u blocks are not joined, 2 for a 68020, w with 3: the whole 386
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later */
 #include "../src/doze.h"
 #include "../src/jit.h"
 #include "../src/pm.h"
+#include "../src/sys.h"
 #include <tos.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,8 +23,8 @@ int main(int argc, char **argv)
     fh = (int)Fopen(argv[1], 2); if (fh < 0) { puts("no disk"); return 1; } secs = Fseek(0, fh, 2) / 512;
     opt_step = strchr(f, 's') != 0; opt_exact = opt_step || strchr(f, 'e'); opt_link = strchr(f, 'u') == 0; if (strchr(f, '2') || strchr(f, '3')) { cpu020 = 1; cpu_type = 20; op_movesr = 0x42c0; }
     if (!pc_memory(get, strchr(f, '3') ? 16L << 20 : 0) || !(jit_buf = Malloc(jit_size = 600000L))) { puts("memory"); return 1; }
-    pc_init(); jit_init(); pc_boot(); t_begin();
-    for (i = 0; i < n; i++) { pc_run(20000); pc_tick(); t_slice();
+    full386 = strchr(f, 'w') != 0; pc_init(); jit_init(); pc_boot(); t_begin();
+    for (i = 0; i < n; i++) { pc_run(20000); pc_tick(); if (full386) hw_time(65536UL); t_slice();
         { short *e = t_ev; while (t_nev) { if (e[0] == 1) pc_key(e[1]); else if (e[0] == 2) pc_type(e[1], e[2]); else pc_mouse(e[1], e[2], e[3]); e += 4; t_nev--; } } }
     printf("%ld blocks, %ld flushes, %ld thrown away\n", jit_blocks, jit_flushes, jit_kills); if (use386) printf("32 bits: %ld blocks, %ld flushes, %ld thrown away\n", jit3_blocks, jit3_flushes, jit3_kills); return 0;
 }

@@ -12,6 +12,7 @@ typedef union { float f; u32 l; } FLT;
 #define HI 0
 #define LO 1
 #endif
+u8 fpu16;                       /* the environment is that of code with 16 bits */
 static double st[8]; static u8 used[8]; static int tp, sw; static int cw = 0x37f;
 #define ST(i) st[(tp + (i)) & 7]
 #define PI 3.14159265358979323846
@@ -131,9 +132,9 @@ int fpu_op(int op, int m, u32 a)
             switch (r)
             {
             case 0: push(ldf(a)); return 1; case 2: case 3: stf(a, ST(0)); if (r == 3) pop(); return 1;
-            case 4: cw = rw_(a); sw = rw_(a + 4); tp = sw >> 11 & 7; k = rw_(a + 8); for (i = 0; i < 8; i++) used[i] = (k >> (2 * i) & 3) != 3; return 1;
+            case 4: if (fpu16) { cw = rw_(a); sw = rw_(a + 2); k = rw_(a + 4); } else { cw = rw_(a); sw = rw_(a + 4); k = rw_(a + 8); } tp = sw >> 11 & 7; for (i = 0; i < 8; i++) used[i] = (k >> (2 * i) & 3) != 3; return 1;
             case 5: cw = rw_(a); return 1;
-            case 6: status(); wl(a, 0xffff0000UL | cw); wl(a + 4, 0xffff0000UL | sw); wl(a + 8, 0xffff0000UL | tags()); for (i = 12; i < 28; i += 4) wl(a + i, 0); cw |= 0x3f; return 1;
+            case 6: status(); if (fpu16) { ww_(a, cw); ww_(a + 2, sw); ww_(a + 4, tags()); for (i = 6; i < 14; i += 2) ww_(a + i, 0); cw |= 0x3f; return 1; } wl(a, 0xffff0000UL | cw); wl(a + 4, 0xffff0000UL | sw); wl(a + 8, 0xffff0000UL | tags()); for (i = 12; i < 28; i += 4) wl(a + i, 0); cw |= 0x3f; return 1;
             case 7: ww_(a, cw); return 1;
             }
             return 0;
@@ -150,8 +151,8 @@ int fpu_op(int op, int m, u32 a)
             {
             case 0: push(ldd(a)); return 1; case 2: case 3: std_(a, ST(0)); if (r == 3) pop(); return 1;
             case 1: k = cw; cw |= 0xc00; if (!to64(ST(0), &h, &l)) sw |= 1; cw = k; wl(a, l); wl(a + 4, h); pop(); return 1;
-            case 4: fpu_op(0xd9, 0x20, a); for (i = 0; i < 8; i++) ST(i) = ldx(a + 28 + 10 * i); return 1;
-            case 6: fpu_op(0xd9, 0x30, a); for (i = 0; i < 8; i++) stx(a + 28 + 10 * i, ST(i)); fpu_reset(); return 1;
+            case 4: fpu_op(0xd9, 0x20, a); if (fpu16) a -= 14; for (i = 0; i < 8; i++) ST(i) = ldx(a + 28 + 10 * i); return 1;
+            case 6: fpu_op(0xd9, 0x30, a); if (fpu16) a -= 14; for (i = 0; i < 8; i++) stx(a + 28 + 10 * i, ST(i)); fpu_reset(); return 1;
             case 7: status(); ww_(a, sw); return 1;
             }
             return 0;

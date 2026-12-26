@@ -3,6 +3,7 @@
 #include "doze.h"
 #include "jit.h"
 #include "pm.h"
+#include "sys.h"
 #include <string.h>
 static u16 R[8];
 #define AX R[0]
@@ -152,7 +153,7 @@ static void step(void) {
     case 0x90: break; case 0x91: case 0x92: case 0x93: case 0x94: case 0x95: case 0x96: case 0x97: v = AX; AX = R[o & 7]; R[o & 7] = v; break;
     case 0x98: AX = (s8)AX; break; case 0x99: DX = AX & 0x8000 ? 0xffff : 0; break;
     case 0x9a: { int ip = f16(), cs = f16(); push(cpu.s[1]); push(cpu.ip); cpu.s[1] = cs; cpu.ip = ip; break; }
-    case 0x9b: break; case 0x9c: push((cpu.fl & 0xfd5) | 2); break; case 0x9d: cpu.fl = (pop() & 0xfd5) | 2; break;
+    case 0x9b: break; case 0x9c: push((u16)((cpu.fl & 0xfd5) | 2 | fl386)); break; case 0x9d: v = pop(); if (full386) fl386 = (fl386 & 0x40000UL) | (v & 0x7000); cpu.fl = (v & 0xfd5) | 2; break;
     case 0x9e: cpu.fl = (cpu.fl & ~0xd5) | (AX >> 8 & 0xd5); break; case 0x9f: *r8(4) = (cpu.fl & 0xd5) | 2; break;
     case 0xa0: v = f16(); *r8(0) = rb(lin(ovr >= 0 ? ovr : 3, v)); break; case 0xa1: v = f16(); AX = gw(ovr >= 0 ? ovr : 3, v); break;
     case 0xa2: v = f16(); wb(lin(ovr >= 0 ? ovr : 3, v), AX); break; case 0xa3: v = f16(); pw(ovr >= 0 ? ovr : 3, v, AX); break;
@@ -207,15 +208,15 @@ static void step(void) {
 static int is386(void)
 {
     u32 a = lin(1, cpu.ip); int i, o = ram[a], p = 0;
-    if (o != 0x0f && (o < 0x64 || o > 0x67) && (o & 0xe7) != 0x26 && (o < 0xd8 || o >= 0xf4 || (o >= 0xe0 && o < 0xf0))) return 0;
+    if (o != 0x0f && (o < 0x64 || o > 0x67) && (o & 0xe7) != 0x26 && (o < 0xd8 || o >= 0xf4 || (o >= 0xe0 && o < 0xf0)) && (o & 0xfd) != 0x8c) return 0;
     for (i = 0; i < 8; i++) { o = ram[a + i]; if (o == 0x66 || o == 0x67 || o == 0x64 || o == 0x65) p = 1; else if (o != 0x26 && o != 0x2e && o != 0x36 && o != 0x3e && o != 0xf2 && o != 0xf3 && o != 0xf0) break; }
-    return p || (o == 0x0f && ram[a + i + 1] != 0xff) || (o >= 0xd8 && o < 0xe0);
+    return p || (o == 0x0f && ram[a + i + 1] != 0xff) || (o >= 0xd8 && o < 0xe0) || ((o & 0xfd) == 0x8c && ram[a + i + 1] & 0x20);      /* FS and GS */
 }
 /* one instruction at CS:IP, with its prefixes */
 void interp(void)
 {
     int i;
-    if (use386 && is386()) { real386(); return; }
+    if (use386 && is386()) { if (full386) sys_real(); else real386(); return; }
     for (i = 0; i < 8; i++) R[i] = (u16)cpu.r[i];
     step();
     for (i = 0; i < 8; i++) cpu.r[i] = R[i];

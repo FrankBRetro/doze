@@ -3,6 +3,7 @@
 #include "doze.h"
 #include "jit.h"
 #include "pm.h"
+#include "sys.h"
 #include "app.h"
 #include <tos.h>
 #include <gem.h>
@@ -14,7 +15,7 @@
 #define KIND (NAME | CLOSER | MOVER | SIZER | FULLER | UPARROW | DNARROW | VSLIDE | LFARROW | RTARROW | HSLIDE)
 u8 *jit_tabs; extern u16 cpu_type; extern u8 *codemap;
 u8 quit;
-static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1;
+static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1, opt_sys;
 static int hidden, on_top = 1;          /* hidden: SpriNT shows another workspace */
 static int vdi, win, planes, npens, menu_on; static short scr_w, scr_h; static GRECT desk;
 static int scroll_x, scroll_y;
@@ -129,6 +130,7 @@ int run_a_bit(void)
         keys_flush(); pace_start(); dt = 0;
     }
     last_t = t; tick_acc += dt * 91;    /* 18.2 a second of 200 */
+    if (full386 && dt > 0) hw_time((u32)dt * 5966UL);            /* 1193182 Hz: an operating system may want more than 18.2 */
     if (tick_acc >= 1000) { tick_acc -= 1000; pc_tick(); if (tick_acc > 5000) tick_acc = 5000; }
     keys_take(); idles = 0; quiet = bored > 8 && t - busy_t > 60;
     do
@@ -143,7 +145,7 @@ int run_a_bit(void)
     /* asking for a key or for the mouse again and again is all it does, and nothing happens: let others work */
     if (halted || idles * 1500 > n) { if (bored < 100) bored++; } else bored = 0;
     if (kring[0] && ktail != khead) return 0;
-    if (halted || (quiet && bored > 8)) { k = (int)((1000 - tick_acc) / 91); return k < 1 ? 1 : k; }
+    if (halted || (quiet && bored > 8)) { k = (int)((1000 - tick_acc) / 91); return k < 1 || full386 ? 1 : k; }
     return 0;
 }
 
@@ -316,7 +318,7 @@ static void mouse(int x, int y, int b)
 }
 
 /* ---- the menu, made by hand: no resource file ---- */
-enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_640, M_512, M_386, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
+enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_640, M_512, M_386, M_SYS, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
 static OBJECT menu[60]; static short item_ob[M_COUNT]; static int mobs;
 static int mob(int parent, int type, long spec, int x, int y, int w, int h)
 {
@@ -336,9 +338,9 @@ static void make_menu(void)
     static const char *const items[4][12] = {
         { "  About Doze...       ", "---------------------", "  1", "  2", "  3", "  4", "  5", "  6", 0 },
         { "  Hard disk C...          ", "  Floppy disk A...    ^\7O ", "  Floppy disk B...        ", "--------------------------", "  Take disk A out         ", "  Take disk B out         ", "--------------------------", "  Quit                ^\7Q ", 0 },
-        { "  Restart             ^\7R ", "  Switch off and on       ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", "--------------------------", "  386 with DPMI           ", 0 },
+        { "  Restart             ^\7R ", "  Switch off and on       ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", "--------------------------", "  386 with DPMI           ", "  386, the whole machine  ", 0 },
         { "  Full screen         ^\7F ", "--------------------------", "  Pause in background     ", "  Sound                   ", "  PC's colours            ", "  Exact flags             ", "--------------------------", "  Start in full screen    ", 0 } };
-    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, -1, M_640, M_512, -1, M_386 }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
+    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, -1, M_640, M_512, -1, M_386, M_SYS }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
     short cw, ch, bw, bh; int bar, act, scr, t, i, x, k, box, n, tx[4];
     graf_handle(&cw, &ch, &bw, &bh);
     mob(-1, G_IBOX, 0, 0, 0, scr_w, scr_h);
@@ -364,7 +366,7 @@ static void check(int id, int on) { menu_icheck(menu, item_ob[id], on); }
 static void allow(int id, int on) { menu_ienable(menu, item_ob[id], on); }
 static void marks(void)
 {
-    check(M_640, opt_mem == 640); check(M_512, opt_mem == 512); check(M_386, use386); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_mine); check(M_EXACT, opt_exact); check(M_START, opt_full);
+    check(M_640, opt_mem == 640); check(M_512, opt_mem == 512); check(M_386, use386 && !full386); check(M_SYS, full386); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_mine); check(M_EXACT, opt_exact); check(M_START, opt_full);
     allow(M_OUTA, fh[0] >= 0); allow(M_OUTB, fh[1] >= 0); allow(M_COLOUR, planes == 4);
 }
 static void name(void)
@@ -385,7 +387,7 @@ static int load_inf(void)
     {
         char *v = strchr(s, '='); int k; if (!v) continue; *v++ = 0; k = atoi(v); if (strlen(v) > 150) continue;
         if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "path")) strcpy(fpath, v);
-        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "pause")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
+        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "pause")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
     }
     return 1;
 }
@@ -393,13 +395,13 @@ static void save_inf(void)
 {
     char b[180]; int h; static char t[1000];
     inf_name(b); h = (int)Fcreate(b, 0); if (h < 0) return;
-    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\ncpu=%d\r\nextended=%d\r\npause=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_386 ? 386 : 286, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
+    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\nextended=%d\r\npause=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_386 ? 386 : 286, opt_sys, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
     Fwrite(h, (long)strlen(t), t); Fclose(h);
 }
 
 /* ---- commands ---- */
 static void say(const char *s) { pointer(0); graf_mouse(ARROW, 0); sprintf(msg, "[1][%s][  OK  ]", s); form_alert(1, msg); }
-static void restart(void) { conv_kb = (u16)opt_mem; quit_pc = 0; use386 = opt_386 && can386; pc_boot(); vdirty = 1; }
+static void restart(void) { conv_kb = (u16)opt_mem; quit_pc = 0; use386 = opt_386 && can386; full386 = use386 && opt_sys; pm = 0; jit_flush(); pc_boot(); vdirty = 1; }
 static int pick(const char *what, char *out)            /* the file selector; fpath keeps the folder */
 {
     short ok = 0; char *s; int r;
@@ -455,10 +457,11 @@ static void command(int id)
     case M_PAUSE: opt_pause ^= 1; break;
     case M_SOUND: sound_off(); opt_sound ^= 1; break;
     case M_COLOUR: opt_mine ^= 1; palette(0); pens(); vdirty = 1; break;
-    case M_386:
-        if (!can386 && !opt_386) { opt_386 = 1; say("The 386 is there when|Doze is started again."); break; }
+    case M_386: case M_SYS:
+        if (!can386 && !opt_386) { opt_386 = 1; opt_sys = id == M_SYS; say("The 386 is there when|Doze is started again."); break; }
         if (!can386) { say("The 386 needs a 68020 or better|and about 8 MB of free memory."); break; }
-        opt_386 ^= 1; restart(); break;
+        if (opt_386 && opt_sys == (id == M_SYS)) opt_386 = 0; else { opt_386 = 1; opt_sys = id == M_SYS; }
+        restart(); break;
     case M_EXACT: opt_exact ^= 1; jit_flush(); if (can386) jit3_flush(); break;
     case M_START: opt_full ^= 1; break;
     }
@@ -566,7 +569,7 @@ static int alone(void)
     if (!memory()) { puts("Doze: there is not enough memory."); return 1; }
     if (!hard_disk()) { puts("Doze: there is no C.IMG."); return 1; }
     disk_in(0, disk[0]); disk_in(1, disk[1]); ktab[0] = 0; { u8 **k = Keytables(); if (k) memcpy(ktab, k, 12); }
-    conv_kb = (u16)opt_mem; pc_init(); jit_init(); pc_boot(); if (full_run() < 0) { puts("Doze: this screen cannot be used."); return 1; }
+    conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; pc_init(); jit_init(); pc_boot(); if (full_run() < 0) { puts("Doze: this screen cannot be used."); return 1; }
     disk_out(0); disk_out(1); disk_out(2); return 0;
 }
 int main(int argc, char **argv)
@@ -592,7 +595,7 @@ int main(int argc, char **argv)
         if (!pick("Hard disk image for C", f) || !disk_in(2, f)) goto out;
     }
     disk_in(0, disk[0]); disk_in(1, disk[1]);
-    conv_kb = (u16)opt_mem; pc_init(); jit_init(); pc_boot(); window_picture();
+    conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; pc_init(); jit_init(); pc_boot(); window_picture();
     outer(pw, ph, &r); win = wind_create(KIND, &r); if (win < 0) { win = 0; say("There is no window left."); goto out; }
     name(); wind_open(win, &r); sliders(); if (vown) palette(1);
     Psignal(15, killed); Supexec(hook_on); kbd_on = 1; marks(); graf_mouse(ARROW, 0);

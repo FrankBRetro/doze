@@ -15,6 +15,8 @@
    Changed code: stores, except to the stack, look at codemap, one byte for 8 of memory. */
 #include "doze.h"
 #include "jit.h"
+#include "pm.h"
+#include "sys.h"
 
 #define FC 1
 #define FV 2
@@ -103,7 +105,7 @@ static void decode(const u8 *p, u16 ip)
     case 0x80: case 0x81: case 0x82: case 0x83: D.def = ALL; if (r == 2 || r == 3) D.use = FC; break;
     case 0x84: case 0x85: case 0xa8: case 0xa9: D.def = ALL; break;
     case 0x9a: case 0xea: case 0xe8: case 0xe9: case 0xeb: case 0xc2: case 0xc3: case 0xca: case 0xcb: D.k = K_END; break;
-    case 0x9c: D.use = ALL; break; case 0x9d: D.k = K_END; break;
+    case 0x9c: D.use = ALL; if (full386) D.k = K_ONE; break; case 0x9d: D.k = K_END; if (full386) { D.k |= K_ONE; D.use = ALL; } break;
     case 0xcd: if (q[-1] == 0x2f) { D.k = K_ONE | K_END; D.use = ALL; break; }    /* DPMI is asked for there */
     case 0xcf: case 0xfb: D.k = K_END; if (o != 0xfb) D.use = o == 0xcd ? ALL : 0; break;
     case 0xa4: case 0xa5: case 0xaa: case 0xab: case 0xe4: case 0xe6: case 0xe7: case 0xec: case 0xee: case 0xef: break;
@@ -167,6 +169,7 @@ void jit_flush(void)
     int i; u32 *h;
     for (i = 0; i < 4352; i++) heads[i] = 0;
     h = (u32 *)codemap; for (i = 0; i < 34816; i++) *h++ = 0;
+    if (full386) { h = (u32 *)(codemap + 0x18000UL); for (i = 0; i < 8192; i++) *h++ = 0x01010101UL; }        /* ROM: see rom_write */
     h = (u32 *)tabs[0]; for (i = 0; i < 4096; i++) { h[0] = 0xffffffffUL; h[1] = (u32)t_miss; h += 2; }
     h = (u32 *)tabs[1]; for (i = 0; i < 4096; i++) { h[0] = 0xffffffffUL; h[1] = (u32)t_miss; h += 2; }
     for (i = 0; i < 8192; i++) hot[i] = 0;
@@ -209,10 +212,11 @@ hit:
         f = &b->next;
     }
 }
-void code_write(u32 a) { if (a >= LOW3) changed3(a, 1); else changed(a, 1); }
+void code_write(u32 a) { if (full386 && rom_write(a, 1)) return; if (a >= LOW3) changed3(a, 1); else changed(a, 1); }
 void ram_changed(u32 a, u32 n)
 {
     if (!n || !codemap) return;
+    if (full386 && rom_write(a, n)) { if (a >= 0xc0000UL) return; n = 0xc0000UL - a; }
     if (a + n > LOW3) { if (a >= LOW3) { changed3(a, n); return; } changed3(LOW3, a + n - LOW3); n = LOW3 - a; }
     changed(a, n);
 }
