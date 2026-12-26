@@ -2,6 +2,7 @@
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE */
 #include "doze.h"
 #include "jit.h"
+#include "pm.h"
 #include "app.h"
 #include <tos.h>
 #include <gem.h>
@@ -13,7 +14,7 @@
 #define KIND (NAME | CLOSER | MOVER | SIZER | FULLER | UPARROW | DNARROW | VSLIDE | LFARROW | RTARROW | HSLIDE)
 u8 *jit_tabs; extern u16 cpu_type; extern u8 *codemap;
 u8 quit;
-static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640;
+static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1;
 static int hidden, on_top = 1;          /* hidden: SpriNT shows another workspace */
 static int vdi, win, planes, npens, menu_on; static short scr_w, scr_h; static GRECT desk;
 static int scroll_x, scroll_y;
@@ -315,7 +316,7 @@ static void mouse(int x, int y, int b)
 }
 
 /* ---- the menu, made by hand: no resource file ---- */
-enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_640, M_512, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
+enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_640, M_512, M_386, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
 static OBJECT menu[60]; static short item_ob[M_COUNT]; static int mobs;
 static int mob(int parent, int type, long spec, int x, int y, int w, int h)
 {
@@ -335,9 +336,9 @@ static void make_menu(void)
     static const char *const items[4][12] = {
         { "  About Doze...       ", "---------------------", "  1", "  2", "  3", "  4", "  5", "  6", 0 },
         { "  Hard disk C...          ", "  Floppy disk A...    ^\7O ", "  Floppy disk B...        ", "--------------------------", "  Take disk A out         ", "  Take disk B out         ", "--------------------------", "  Quit                ^\7Q ", 0 },
-        { "  Restart             ^\7R ", "  Switch off and on       ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", 0 },
+        { "  Restart             ^\7R ", "  Switch off and on       ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", "--------------------------", "  386 with DPMI           ", 0 },
         { "  Full screen         ^\7F ", "--------------------------", "  Pause in background     ", "  Sound                   ", "  PC's colours            ", "  Exact flags             ", "--------------------------", "  Start in full screen    ", 0 } };
-    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, -1, M_640, M_512 }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
+    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, -1, M_640, M_512, -1, M_386 }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
     short cw, ch, bw, bh; int bar, act, scr, t, i, x, k, box, n, tx[4];
     graf_handle(&cw, &ch, &bw, &bh);
     mob(-1, G_IBOX, 0, 0, 0, scr_w, scr_h);
@@ -363,7 +364,7 @@ static void check(int id, int on) { menu_icheck(menu, item_ob[id], on); }
 static void allow(int id, int on) { menu_ienable(menu, item_ob[id], on); }
 static void marks(void)
 {
-    check(M_640, opt_mem == 640); check(M_512, opt_mem == 512); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_mine); check(M_EXACT, opt_exact); check(M_START, opt_full);
+    check(M_640, opt_mem == 640); check(M_512, opt_mem == 512); check(M_386, use386); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_mine); check(M_EXACT, opt_exact); check(M_START, opt_full);
     allow(M_OUTA, fh[0] >= 0); allow(M_OUTB, fh[1] >= 0); allow(M_COLOUR, planes == 4);
 }
 static void name(void)
@@ -384,7 +385,7 @@ static int load_inf(void)
     {
         char *v = strchr(s, '='); int k; if (!v) continue; *v++ = 0; k = atoi(v); if (strlen(v) > 150) continue;
         if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "path")) strcpy(fpath, v);
-        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "pause")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
+        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "pause")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
     }
     return 1;
 }
@@ -392,13 +393,13 @@ static void save_inf(void)
 {
     char b[180]; int h; static char t[1000];
     inf_name(b); h = (int)Fcreate(b, 0); if (h < 0) return;
-    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\npause=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_pause, opt_sound, opt_mine, opt_full, fpath);
+    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\ncpu=%d\r\nextended=%d\r\npause=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_386 ? 386 : 286, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
     Fwrite(h, (long)strlen(t), t); Fclose(h);
 }
 
 /* ---- commands ---- */
 static void say(const char *s) { pointer(0); graf_mouse(ARROW, 0); sprintf(msg, "[1][%s][  OK  ]", s); form_alert(1, msg); }
-static void restart(void) { conv_kb = (u16)opt_mem; quit_pc = 0; pc_boot(); vdirty = 1; }
+static void restart(void) { conv_kb = (u16)opt_mem; quit_pc = 0; use386 = opt_386 && can386; pc_boot(); vdirty = 1; }
 static int pick(const char *what, char *out)            /* the file selector; fpath keeps the folder */
 {
     short ok = 0; char *s; int r;
@@ -444,7 +445,7 @@ static void command(int id)
 {
     switch (id)
     {
-    case M_ABOUT: sound_off(); say("Doze " VERSION ", a PC with a 286|(C) 2026 Francis C Bullen|Free software: GPL 2 or later|FreeDOS and OpenGEM: see README"); break;
+    case M_ABOUT: sound_off(); say("Doze " VERSION ", a PC with a 286 or 386|(C) 2026 Francis C Bullen|Free software: GPL 2 or later|FreeDOS and OpenGEM: see README"); break;
     case M_DISKC: choose(2); break; case M_DISKA: choose(0); break; case M_DISKB: choose(1); break;
     case M_OUTA: disk_out(0); break; case M_OUTB: disk_out(1); break;
     case M_QUIT: quit = 1; break;
@@ -454,7 +455,11 @@ static void command(int id)
     case M_PAUSE: opt_pause ^= 1; break;
     case M_SOUND: sound_off(); opt_sound ^= 1; break;
     case M_COLOUR: opt_mine ^= 1; palette(0); pens(); vdirty = 1; break;
-    case M_EXACT: opt_exact ^= 1; jit_flush(); break;
+    case M_386:
+        if (!can386 && !opt_386) { opt_386 = 1; say("The 386 is there when|Doze is started again."); break; }
+        if (!can386) { say("The 386 needs a 68020 or better|and about 8 MB of free memory."); break; }
+        opt_386 ^= 1; restart(); break;
+    case M_EXACT: opt_exact ^= 1; jit_flush(); if (can386) jit3_flush(); break;
     case M_START: opt_full ^= 1; break;
     }
     marks(); name(); pace_start();
@@ -538,9 +543,11 @@ static void loop(void)
 static void *want(long n) { long p = Mxalloc(n, 3); if (p > 0) return (void *)p; return p == -32 || !p ? Malloc(n) : 0; }      /* fast memory first, if there is a choice */
 static int memory(void)
 {
-    long most; u8 *p = want(RAMSIZE + 32); if (!p) return 0;
-    ram = (u8 *)(((long)p + 31) & ~31L); vplane = want(262144L); codemap = want(139264L); jit_tabs = want(65536L);
-    if (!vplane || !codemap || !jit_tabs || !view_init()) return 0;
+    long most = Mxalloc(-1L, 3), ext = (long)opt_ext << 20;
+    if (most <= 0) most = (long)Malloc(-1L);
+    while (ext > 1L << 20 && ext + ext / 4 + 5000000L > most) ext >>= 1;                /* half of it, and so on, if there is not enough */
+    if (!opt_386 || !cpu020 || ext + ext / 4 + 5000000L > most) ext = 0;
+    if (!pc_memory(want, ext) || !view_init()) return 0;
     if (win >= 0 && planes) { wbuf = want(38400L * planes); if (!wbuf) return 0; }
     most = Mxalloc(-1L, 3); if (most <= 0) most = (long)Malloc(-1L);
     jit_size = most - (planes ? 100000L : 200000L); if (jit_size > 800000L) jit_size = 800000L; if (jit_size < 80000L) return 0;

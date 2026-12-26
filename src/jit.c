@@ -104,7 +104,8 @@ static void decode(const u8 *p, u16 ip)
     case 0x84: case 0x85: case 0xa8: case 0xa9: D.def = ALL; break;
     case 0x9a: case 0xea: case 0xe8: case 0xe9: case 0xeb: case 0xc2: case 0xc3: case 0xca: case 0xcb: D.k = K_END; break;
     case 0x9c: D.use = ALL; break; case 0x9d: D.k = K_END; break;
-    case 0xcd: case 0xcf: case 0xfb: D.k = K_END; if (o != 0xfb) D.use = o == 0xcd ? ALL : 0; break;
+    case 0xcd: if (q[-1] == 0x2f) { D.k = K_ONE | K_END; D.use = ALL; break; }    /* DPMI is asked for there */
+    case 0xcf: case 0xfb: D.k = K_END; if (o != 0xfb) D.use = o == 0xcd ? ALL : 0; break;
     case 0xa4: case 0xa5: case 0xaa: case 0xab: case 0xe4: case 0xe6: case 0xe7: case 0xec: case 0xee: case 0xef: break;
     case 0xac: case 0xad: if (D.rep) D.k = K_ONE; break;
     case 0xc0: case 0xc1: case 0xd0: case 0xd1: case 0xd2: case 0xd3:
@@ -208,8 +209,13 @@ hit:
         f = &b->next;
     }
 }
-void code_write(u32 a) { changed(a, 1); }
-void ram_changed(u32 a, u32 n) { if (n && codemap) changed(a, n); }
+void code_write(u32 a) { if (a >= LOW3) changed3(a, 1); else changed(a, 1); }
+void ram_changed(u32 a, u32 n)
+{
+    if (!n || !codemap) return;
+    if (a + n > LOW3) { if (a >= LOW3) { changed3(a, n); return; } changed3(LOW3, a + n - LOW3); n = LOW3 - a; }
+    changed(a, n);
+}
 
 /* ---- pieces ---- */
 static int cur, la, acc, cvm, planar;

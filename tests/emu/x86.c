@@ -97,7 +97,7 @@ int x_step(void) {
     switch (o) {
     case 0x06: case 0x0e: case 0x16: case 0x1e: push(x->s[o >> 3]); break; case 0x07: case 0x17: case 0x1f: x->s[o >> 3] = pop(); break;
     case 0x27: { int al = AX & 255, c = x->fl & 1, a = 0; int old = al; if ((al & 15) > 9 || x->fl & A) { al += 6; a = A; } if (old > 0x99 || c) { al += 0x60; c = 1; } else c = 0; *r8(0) = al; fl(C|A|S|Z|P, szp(al, 0) | c | a); un(O); break; }
-    case 0x2f: { int al = AX & 255, c = x->fl & 1, a = 0; int old = al; if ((al & 15) > 9 || x->fl & A) { al -= 6; a = A; } if (old > 0x99 || c) { al -= 0x60; c = 1; } else c = 0; *r8(0) = al; fl(C|A|S|Z|P, szp(al, 0) | c | a); un(O); break; }
+    case 0x2f: { int al = AX & 255, c = x->fl & 1, a = 0; int old = al; if ((al & 15) > 9 || x->fl & A) { al -= 6; a = A; } if (old > 0x99 || c) { al -= 0x60; c = 1; } else c = a && old < 6; *r8(0) = al; fl(C|A|S|Z|P, szp(al, 0) | c | a); un(O); break; }
     case 0x37: if ((AX & 15) > 9 || x->fl & A) { AX = ((AX + 0x100) & 0xff00) | ((AX + 6) & 15); fl(C|A, C|A); } else { AX &= 0xff0f; fl(C|A, 0); } un(O|S|Z|P); break;
     case 0x3f: if ((AX & 15) > 9 || x->fl & A) { AX = ((AX - 0x100) & 0xff00) | ((AX - 6) & 15); fl(C|A, C|A); } else { AX &= 0xff0f; fl(C|A, 0); } un(O|S|Z|P); break;
     case 0x40 ... 0x47: x->r[o & 7] = incdec(x->r[o & 7], 1, 1); break; case 0x48 ... 0x4f: x->r[o & 7] = incdec(x->r[o & 7], -1, 1); break;

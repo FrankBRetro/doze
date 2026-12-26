@@ -2,6 +2,7 @@
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE */
 #include "doze.h"
 #include "jit.h"
+#include "pm.h"
 #include <string.h>
 static u16 R[8];
 #define AX R[0]
@@ -12,7 +13,11 @@ static u16 R[8];
 #define BP R[5]
 #define SI R[6]
 #define DI R[7]
+#ifdef HOST
+static u8 *r8(int i) { return (u8 *)&R[i & 3] + (i & 4 ? 1 : 0); }
+#else
 static u8 *r8(int i) { return (u8 *)&R[i & 3] + (i & 4 ? 0 : 1); }
+#endif
 static u32 lin(int s, int o) { return ((u32)cpu.s[s] << 4) + (u16)o; }
 static int rb(u32 a) { return vplanar && (a & 0xf0000L) == 0xa0000L ? vga_rd(a) : ram[a]; }
 static void wb(u32 a, int v)
@@ -120,7 +125,7 @@ static void step(void) {
     switch (o) {
     case 0x06: case 0x0e: case 0x16: case 0x1e: push(cpu.s[o >> 3]); break; case 0x07: case 0x17: case 0x1f: cpu.s[o >> 3] = pop(); break;
     case 0x27: { int al = AX & 255, c = cpu.fl & 1, a = 0; int old = al; if ((al & 15) > 9 || cpu.fl & A) { al += 6; a = A; } if (old > 0x99 || c) { al += 0x60; c = 1; } else c = 0; *r8(0) = al; fl(C|A|S|Z|P, szp(al, 0) | c | a); un(O); break; }
-    case 0x2f: { int al = AX & 255, c = cpu.fl & 1, a = 0; int old = al; if ((al & 15) > 9 || cpu.fl & A) { al -= 6; a = A; } if (old > 0x99 || c) { al -= 0x60; c = 1; } else c = 0; *r8(0) = al; fl(C|A|S|Z|P, szp(al, 0) | c | a); un(O); break; }
+    case 0x2f: { int al = AX & 255, c = cpu.fl & 1, a = 0; int old = al; if ((al & 15) > 9 || cpu.fl & A) { al -= 6; a = A; } if (old > 0x99 || c) { al -= 0x60; c = 1; } else c = a && old < 6; *r8(0) = al; fl(C|A|S|Z|P, szp(al, 0) | c | a); un(O); break; }
     case 0x37: if ((AX & 15) > 9 || cpu.fl & A) { AX = ((AX + 0x100) & 0xff00) | ((AX + 6) & 15); fl(C|A, C|A); } else { AX &= 0xff0f; fl(C|A, 0); } un(O|S|Z|P); break;
     case 0x3f: if ((AX & 15) > 9 || cpu.fl & A) { AX = ((AX - 0x100) & 0xff00) | ((AX - 6) & 15); fl(C|A, C|A); } else { AX &= 0xff0f; fl(C|A, 0); } un(O|S|Z|P); break;
     case 0x40: case 0x41: case 0x42: case 0x43: case 0x44: case 0x45: case 0x46: case 0x47: R[o & 7] = incdec(R[o & 7], 1, 1); break; case 0x48: case 0x49: case 0x4a: case 0x4b: case 0x4c: case 0x4d: case 0x4e: case 0x4f: R[o & 7] = incdec(R[o & 7], -1, 1); break;
@@ -162,7 +167,7 @@ static void step(void) {
     case 0xc8: { int n = f16(), l = f8() & 31; push(BP); int f = SP; if (l) { for (t = 1; t < l; t++) { BP -= 2; push(gw(2, BP)); } push(f); } BP = f; SP -= n; break; }
     case 0xc9: SP = BP; BP = pop(); break;
     case 0xca: v = f16(); cpu.ip = pop(); cpu.s[1] = pop(); SP += v; break; case 0xcb: cpu.ip = pop(); cpu.s[1] = pop(); break;
-    case 0xcc: x_int(3); break; case 0xcd: v = f8(); x_int(v); break; case 0xce: if (cpu.fl & O) x_int(4); break;
+    case 0xcc: x_int(3); break; case 0xcd: v = f8(); if (v == 0x2f && AX >> 8 == 0x16) { for (t = 0; t < 8; t++) cpu.r[t] = R[t]; t = dpmi_2f(); if (t) { for (t = 0; t < 8; t++) R[t] = (u16)cpu.r[t]; break; } } x_int(v); break; case 0xce: if (cpu.fl & O) x_int(4); break;
     case 0xcf: cpu.ip = pop(); cpu.s[1] = pop(); cpu.fl = (pop() & 0xfd5) | 2; break;
     case 0xd4: v = f8(); if (!v) { cpu.ip = ip0; x_int(0); break; } t = AX & 255; AX = (t / v) << 8 | t % v; fl(S|Z|P, szp(AX, 0)); un(C|O|A); break;
     case 0xd5: v = f8(); AX = ((AX & 255) + (AX >> 8) * v) & 255; fl(S|Z|P, szp(AX, 0)); un(C|O|A); break;
@@ -183,7 +188,7 @@ static void step(void) {
         case 0: case 1: alu(4, v, f16(), 1); break; case 2: pe16(~v); break; case 3: pe16(alu(5, 0, v, 1)); break;
         case 4: { u32 r = (u32)AX * (u32)v; AX = r; DX = r >> 16; fl(C|O, DX ? C|O : 0); un(S|Z|P|A); break; } case 5: { int r = (short)AX * (short)v; AX = r; DX = r >> 16; fl(C|O, r != (short)r ? C|O : 0); un(S|Z|P|A); break; }
         case 6: { u32 a = (u32)DX << 16 | AX; if (!v || a / v > 0xffff) { cpu.ip = ip0; x_int(0); break; } AX = a / v; DX = a % v; un(C|O|S|Z|P|A); break; }
-        case 7: { long a = (long)((u32)DX << 16 | AX), b = (short)v; if (!b || (b == -1 && a < -32767) || a / b > 32767 || a / b < -32768) { cpu.ip = ip0; x_int(0); break; } AX = a / b; DX = a % b; un(C|O|S|Z|P|A); break; } } break;
+        case 7: { s32 a = (s32)((u32)DX << 16 | AX), b = (short)v; if (!b || (b == -1 && a < -32767) || a / b > 32767 || a / b < -32768) { cpu.ip = ip0; x_int(0); break; } AX = a / b; DX = a % b; un(C|O|S|Z|P|A); break; } } break;
     case 0xfe: modrm(); v = ge8(); pe8(incdec(v, m_reg & 1 ? -1 : 1, 0)); break;
     case 0xff: modrm(); switch (m_reg) {
         case 0: pe16(incdec(ge16(), 1, 1)); break; case 1: pe16(incdec(ge16(), -1, 1)); break; case 2: v = ge16(); push(cpu.ip); cpu.ip = v; break;
@@ -198,10 +203,19 @@ static void step(void) {
     return;
 }
 
+/* an instruction that a 286 has not */
+static int is386(void)
+{
+    u32 a = lin(1, cpu.ip); int i, o = ram[a], p = 0;
+    if (o != 0x0f && (o < 0x64 || o > 0x67) && (o & 0xe7) != 0x26 && (o < 0xd8 || o >= 0xf4 || (o >= 0xe0 && o < 0xf0))) return 0;
+    for (i = 0; i < 8; i++) { o = ram[a + i]; if (o == 0x66 || o == 0x67 || o == 0x64 || o == 0x65) p = 1; else if (o != 0x26 && o != 0x2e && o != 0x36 && o != 0x3e && o != 0xf2 && o != 0xf3 && o != 0xf0) break; }
+    return p || (o == 0x0f && ram[a + i + 1] != 0xff) || (o >= 0xd8 && o < 0xe0);
+}
 /* one instruction at CS:IP, with its prefixes */
 void interp(void)
 {
     int i;
+    if (use386 && is386()) { real386(); return; }
     for (i = 0; i < 8; i++) R[i] = (u16)cpu.r[i];
     step();
     for (i = 0; i < 8; i++) cpu.r[i] = R[i];

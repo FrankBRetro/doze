@@ -6,3 +6,4 @@ _to_delete/
 .pcgem-tmp.tgz
 *TEST.TOS
 *TEST.LOG
+JIT386.TOS

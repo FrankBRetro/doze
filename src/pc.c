@@ -2,6 +2,7 @@
    The interrupts of the BIOS lead to F000, where 0F FF n, an instruction that no 286 has, calls pc_trap.
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE */
 #include "doze.h"
+#include "pm.h"
 #include <string.h>
 
 CPU cpu;
@@ -309,7 +310,7 @@ static void int15(void)
     u32 a, b, n;
     switch (rAH)
     {
-    case 0x88: ah(0); al(0); give(F_C, 0); break;
+    case 0x88: rAX = 0; give(F_C, 0); break;
     case 0xc0: sES = 0xf000; rBX = 0xe6f5; ah(0); give(F_C, 0); break;
     case 0x24: if (rAL < 2) a20 = (u8)rAL; if (rAL == 2) al(a20); if (rAL == 3) rBX = 3; ah(0); give(F_C, 0); break;
     case 0x86: idles += 10; give(F_C, 0); break;
@@ -367,6 +368,7 @@ static int boot_at(int d)
 static void say(const char *s) { while (*s) tty(*s++); }
 void pc_trap(int n)
 {
+    if (n >= 0x40 && n < 0x50) { dpmi_trap(n); return; }
     switch (n)
     {
     case 0x08: int8(); break;
@@ -419,5 +421,5 @@ void pc_boot(void)
     wrw(BDA + 0x1a, 0x1e); wrw(BDA + 0x1c, 0x1e); wrw(BDA + 0x80, 0x1e); wrw(BDA + 0x82, 0x3e); ram[BDA + 0x75] = (u8)((dsk_size(0x80) ? 1 : 0) + (dsk_size(0x81) ? 1 : 0)); ram[BDA + 0x96] = 0x10;
     set_ticks(); video_reset(); mreset();
     for (i = 0; i < 8; i++) cpu.r[i] = 0;
-    sDS = sES = sSS = 0; rSP = 0x7c00; cpu.fl = 2; sCS = 0xffff; cpu.ip = 0; ram_changed(0, 0x100000L);
+    sDS = sES = sSS = 0; rSP = 0x7c00; cpu.fl = 2; sCS = 0xffff; cpu.ip = 0; dpmi_reset(); ram_changed(0, 0x100000L);
 }

@@ -1,7 +1,8 @@
 # Doze
 
-A PC with a 286 for the Atari ST and [SpriNT](https://github.com/FrankBRetro), in a GEM window, full screen, or without GEM.
-It compiles 8086 and 286 code to 68000 code while it runs, and comes with FreeDOS and OpenGEM on a hard disk image.
+A PC with a 286 or 386 for the Atari ST and [SpriNT](https://github.com/FrankBRetro), in a GEM window, full screen, or without GEM.
+It compiles 8086, 286 and 386 code to 68000 code while it runs, and comes with FreeDOS and OpenGEM on a hard disk image.
+With the 386 it has DPMI built in, so programs made with DJGPP run, also under OpenGEM.
 
 (C) 2026 Francis C Bullen. GPL-2.0-or-later, see `LICENSE`.
 
@@ -27,7 +28,16 @@ OpenGEM wants quick double-clicks, about a fifth of a second.
 - **Pause in background**: the PC stands still, and needs no processor time, while another window is in front.
 - **Exact flags**: compiles every flag. Slower; try it if a program goes wrong.
 
+- **386 with DPMI** (menu PC): off, the PC has a 286. See below.
+
 The settings are in `DOZE.INF`.
+
+### 386 and DPMI
+
+Needs a 68020 or better and 8 MB or more of free memory: Doze takes 16 MB for the PC, or half of it, and so on, if there is less (`extended=` in `DOZE.INF`, in MB, 1 to 64), and some 2 MB for itself. Otherwise the PC has a 286, and Doze takes about 2 MB in all. `cpu=286` in `DOZE.INF` asks for that.
+
+A DPMI host (version 0.9) is part of the PC: INT 2F with AX=1687 finds it, and programs do not need `CWSDPMI.EXE`. Protected mode has selectors with a beginning, but no limits, no paging and no protection: a program with a wild pointer can do harm to Doze.
+There is no XMS and no EMS. The 387 counts with 64 bits instead of 80, and is interpreted: slow.
 
 ### Screens
 
@@ -46,26 +56,32 @@ Started from the AUTO folder or without an AES, Doze goes to full screen at once
 
 ## The PC
 
-Real mode only: 8086, 186 and 286 instructions, 640 KB, 64 KB more at FFFF:0010, no extended memory, no 287. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours.
+8086, 186 and 286 instructions in real mode, those of the 386 with 32 bits, too; protected mode through DPMI only, for programs with 16 or 32 bits. 640 KB, 64 KB more at FFFF:0010, extended memory through DPMI. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours.
 Hard disk C:, floppies A: and B:, mouse (INT 33), clock, speaker (as a tone of the sound chip). The BIOS is part of Doze; no ROM is needed.
 
 ## Speed
 
-Measured in a simulator that counts 68000 cycles, while OpenGEM draws: about 210 cycles for an instruction of the PC, without showing the window. That is some 0.04 MIPS at 8 MHz: a real ST is far too slow for it.
+The 286, measured in a simulator that counts 68000 cycles, while OpenGEM draws: about 210 cycles for an instruction of the PC, without showing the window. That is some 0.04 MIPS at 8 MHz: a real ST is far too slow for it.
 At 40 times an ST the title bar shows 1 to 1.2 MIPS, like a 286. Not measured on a real machine.
 
 For emulators: Doze clears the instruction cache (CACR, or CPUSHA on a 68040) after each piece of code that it writes.
+
+A long is read and turned round in four instructions: `move.l`, `ror.w #8`, `swap`, `ror.w #8`. A JIT below Doze can make one or two of them.
 
 ## Building
 
     make                (SPASM=../spasm: the folder with spasm and spcc)
     make disk           C.IMG from the folder disk/c
     make test           starts FreeDOS and OpenGEM and compares compiled code with an interpreter
+    sh tests/run386.sh  the 386: random code, compared with a real processor (on Linux for x86) and in a simulated 68030
     make check          DOZETEST.TOS: the same without a second machine, for emulators; see tests/check.c
 
 | | |
 |---|---|
 | `src/jit.c`, `m68k.s` | the compiler, and what its code calls |
+| `src/jit3.c`, `m386.s` | the same for code with 32 bits |
+| `src/cpu386.c`, `fpu.c` | an interpreter for the 386, and the 387 |
+| `src/dpmi.c` | the DPMI host: selectors, memory, calls between the modes |
 | `src/interp.c`, `run.c` | rare instructions, and code that changes itself all the time |
 | `src/pc.c` | the BIOS, interrupts, disks, keyboard, mouse |
 | `src/video.c`, `vga.s` | the display's registers and planes |
@@ -104,4 +120,7 @@ In simulators only so far. FreeDOS and OpenGEM did the same as a plain interpret
 The GEM program ran under a simulated GEM with 1 and 4 planes and with 16 and 32 bits a pixel, full screen as on an ST (colour, mono) and a TT, with a stand-in for SpriNT's calls, and without an AES.
 Under SpriNT itself, in SpriNTtoMac (headless, 32 bits): OpenGEM in the window and in full screen, and `DOZETEST` with 3.4 MIPS on average without a JIT in SpriNTtoMac; on a Mac it has reported 138 MIPS.
 
-**Not yet tried:** Hatari, a real machine, screens with 2 and 8 planes, sound, floppy images, and DOS programs other than those on the disk.
+The 386: 5.8 million random instructions did the same as a real x86 processor, and 2.8 million of the 387 (but for numbers near 1e-308); then about 150,000 pieces of random code did the same compiled and interpreted.
+FView (GIF, PNG, JPEG, PDF), Fbench (all tests), EdWord, FArchive (only started) and a GEM program with 4 MB of its own ran under OpenGEM with it, in SpriNTtoMac (headless), too. None of them comes with Doze.
+
+**Not yet tried:** Hatari, a real machine, screens with 2 and 8 planes, sound, floppy images, DOS programs other than those on the disk, DPMI programs with 16 bits, and what a program does after a fault in protected mode.
