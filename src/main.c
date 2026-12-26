@@ -12,7 +12,9 @@
 #include <stdlib.h>
 
 #define VERSION "1.0"
-#define KIND (NAME | CLOSER | MOVER | SIZER | FULLER | UPARROW | DNARROW | VSLIDE | LFARROW | RTARROW | HSLIDE)
+#define PLAIN (NAME | CLOSER | MOVER | FULLER)                  /* all of the PC's screen is in the window */
+#define BARS (PLAIN | SIZER | UPARROW | DNARROW | VSLIDE | LFARROW | RTARROW | HSLIDE)
+static int kind = PLAIN; static GRECT small_r;       /* small_r: where the window was when it was smaller */
 u8 *jit_tabs; extern u16 cpu_type; extern u8 *codemap;
 u8 quit;
 static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1, opt_sys;
@@ -226,6 +228,7 @@ static void sliders(void)
 {
     GRECT r; int mx, my; inside(&r); mx = pw - r.w; my = ph - r.h; if (mx < 0) mx = 0; if (my < 0) my = 0;
     if (scroll_x > mx) scroll_x = mx; if (scroll_y > my) scroll_y = my; if (scroll_x < 0) scroll_x = 0; if (scroll_y < 0) scroll_y = 0;
+    if (kind == PLAIN) return;
     wind_set(win, WF_VSLSIZE, my ? (int)(r.h * 1000L / ph) : 1000, 0, 0, 0); wind_set(win, WF_VSLIDE, my ? (int)(scroll_y * 1000L / my) : 0, 0, 0, 0);
     wind_set(win, WF_HSLSIZE, mx ? (int)(r.w * 1000L / pw) : 1000, 0, 0, 0); wind_set(win, WF_HSLIDE, mx ? (int)(scroll_x * 1000L / mx) : 0, 0, 0, 0);
 }
@@ -267,12 +270,33 @@ static void blit(const GRECT *area)
     }
     wind_update(END_UPDATE);
 }
-static void outer(int w, int h, GRECT *r)               /* a window for a picture of w x h, as far as the desktop has room */
+/* a window for w x h of the picture, as far as the desktop has room. Returns which gadgets it needs */
+static int outer(int w, int h, GRECT *r)
 {
-    GRECT a; a.x = (short)((desk.x + (desk.w - w) / 2 + 8) & ~15); a.y = (short)(desk.y + 20); a.w = (short)w; a.h = (short)h; wind_calc(WC_BORDER, KIND, &a, r);
+    GRECT a; int k = w >= pw && h >= ph ? PLAIN : BARS;
+    a.x = (short)((desk.x + (desk.w - w) / 2 + 8) & ~15); a.y = (short)(desk.y + 20); a.w = (short)w; a.h = (short)h; wind_calc(WC_BORDER, k, &a, r);
+    if (k == PLAIN && (r->w > desk.w || r->h > desk.h)) { k = BARS; wind_calc(WC_BORDER, k, &a, r); }
     if (r->w > desk.w) r->w = desk.w; if (r->h > desk.h) r->h = desk.h;
     r->y = (short)(desk.y + (desk.h - r->h) / 2); if (r->x < desk.x || r->x + r->w > desk.x + desk.w) r->x = (short)(desk.x + (desk.w - r->w) / 2);
     if (r->x < desk.x) r->x = desk.x;
+    return k;
+}
+static void name(void);
+static void top(int on);
+/* the window at r, with these gadgets: GEM can only give others to a new window */
+static void place(int k, const GRECT *r)
+{
+    if (k != kind)
+    {
+        int old = win, h = wind_create(k, &desk);
+        if (h >= 0)
+        {
+            win = h; kind = k; title[0] = 0; name(); wind_open(win, r); wind_close(old); wind_delete(old); if (!on_top) top(1);
+            sliders(); return;
+        }
+        if (kind == PLAIN) { outer(pw, ph, &small_r); return; }         /* no window left: it stays as it is */
+    }
+    wind_set(win, WF_CURRXYWH, r->x, r->y, r->w, r->h); sliders();
 }
 static void show(void)
 {
@@ -282,7 +306,7 @@ static void show(void)
         view_size();
         if (pw != ow || ph != oh)                       /* another mode of the PC, another size */
         {
-            GRECT r; window_picture(); scroll_x = scroll_y = 0; outer(pw, ph, &r); wind_set(win, WF_CURRXYWH, r.x, r.y, r.w, r.h); sliders();
+            GRECT r; window_picture(); scroll_x = scroll_y = 0; small_r.w = 0; i = outer(pw, ph, &r); place(i, &r);
         }
         if (pal_set || (vown && on_top)) palette(1);
     }
@@ -300,12 +324,25 @@ static void pointer(int off)            /* a PC program in graphics draws one it
     if (!dot[2]) { dot[2] = 1; dot[4] = 1; dot[5] = (short)0x8000; dot[21] = (short)0x8000; }
     form_off = off; if (off) graf_mouse(255, dot); else graf_mouse(ARROW, 0);
 }
+static void button(short *x, short *y, short *b)         /* vq_mouse */
+{
+    short at[2], now_[1]; at[0] = *x; at[1] = *y; now_[0] = *b;
+    vdi_call(vdi, 124, 0, 0, 0, 0, 0, at, 1, now_, 1); *x = at[0]; *y = at[1]; *b = now_[0];
+}
+/* is a press here for this window? Not if another one is there, or if a dialog of another program has the mouse */
+static int ours(int x, int y)
+{
+    if (wind_find(x, y) != win) return 0;
+    if (!is_sprint) return 1;
+    if (!wind_update(BEG_MCTRL | 0x100)) return 0;
+    wind_update(END_MCTRL); return 1;
+}
 static void mouse(int x, int y, int b)
 {
     GRECT in; int ox, oy, over, k, px_, py_, seen;
     if (!on_top || hidden) { pointer(0); return; }
     inside(&in); over = x >= in.x && y >= in.y && x < in.x + in.w && y < in.y + in.h;
-    if (!b) mine = 0; else if (!mine) mine = over ? 1 : 2;              /* a button that was pressed elsewhere is not the PC's */
+    if (!b) mine = 0; else if (!mine) mine = over && ours(x, y) ? 1 : 2;               /* a button that was pressed elsewhere is not the PC's */
     seen = pc_pointer(&px_, &py_); pointer(over && vmode > 3 && vmode != 7 && !seen && pc_mouse_used());
     k = mine == 1 ? b & 3 : 0;
     if (over || mine == 1)
@@ -499,15 +536,22 @@ static void message(short *m)
     case WM_BOTTOMED: wind_set(win, WF_BOTTOM, 0, 0, 0, 0); top(0); break;
     case WM_CLOSED: quit = 1; break;
     case WM_MOVED: case WM_SIZED:
-        r.x = m[4]; r.y = m[5]; r.w = m[6]; r.h = m[7]; wind_calc(WC_WORK, KIND, &r, &w);
+        r.x = m[4]; r.y = m[5]; r.w = m[6]; r.h = m[7]; i = kind;
+        if (m[0] == WM_SIZED) { wind_calc(WC_WORK, PLAIN, &r, &w); i = w.w >= pw && w.h >= ph ? PLAIN : BARS; }
+        wind_calc(WC_WORK, i, &r, &w);
         if (planes <= 8) w.x = (short)((w.x + 8) & ~15);                /* even words: the blits are much faster */
         if (w.w > pw) w.w = (short)pw; if (w.h > ph) w.h = (short)ph;
-        wind_calc(WC_BORDER, KIND, &w, &r); if (r.y < desk.y) r.y = desk.y;
-        wind_set(win, WF_CURRXYWH, r.x, r.y, r.w, r.h); sliders(); if (m[0] == WM_SIZED) { inside(&r); blit(&r); } break;
+        wind_calc(WC_BORDER, i, &w, &r); if (r.y < desk.y) r.y = desk.y;
+        place(i, &r); if (m[0] == WM_SIZED) { inside(&r); blit(&r); } break;
     case WM_FULLED:
-        wind_rect(win, WF_CURRXYWH, &r); outer(pw, ph, &w);
-        if (r.x == w.x && r.y == w.y && r.w == w.w && r.h == w.h) wind_rect(win, WF_PREVXYWH, &w);
-        wind_set(win, WF_CURRXYWH, w.x, w.y, w.w, w.h); sliders(); inside(&r); blit(&r); break;
+        wind_rect(win, WF_CURRXYWH, &r); i = outer(pw, ph, &w);
+        if (r.w == w.w && r.h == w.h)                                   /* it is: smaller, as it was or three quarters */
+        {
+            if (!small_r.w) outer((pw * 3 / 4) & ~15, ph * 3 / 4, &small_r);
+            w = small_r; i = BARS;
+        }
+        else small_r = r;
+        place(i, &w); inside(&r); blit(&r); break;
     case WM_ARROWED:
         inside(&r); i = m[4] & 7; scroll_y += i == WA_UPPAGE ? -r.h : i == WA_DNPAGE ? r.h : i == WA_UPLINE ? -16 : i == WA_DNLINE ? 16 : 0;
         scroll_x += i == WA_LFPAGE ? -r.w : i == WA_RTPAGE ? r.w : i == WA_LFLINE ? -16 : i == WA_RTLINE ? 16 : 0; scroll_x &= ~15; sliders(); blit(&r); break;
@@ -531,12 +575,13 @@ static void loop(void)
     {
         int run = (on_top && !hidden) || !opt_pause;
         e = evnt_multi(MU_KEYBD | MU_MESAG | (b ? 0 : MU_BUTTON) | (run || hidden ? MU_TIMER : 0), 0x101, 3, 0, 0, 0, 0, 0, m, run ? rest * 5L : 300L, &x, &y, &b, &k, &key, &n);
-        if (e & MU_MESAG) { message(m); continue; }
+        if (e & MU_MESAG) { message(m); if (!mine && (m[0] == MN_SELECTED || m[0] == WM_TOPPED)) mine = 2; continue; }           /* that click was GEM's */
         if (e & MU_KEYBD) { if (shortcut(key, k)) continue; if (!hook_alive) gem_key(key, k); }
         if (!run) { if (hidden) look(); continue; }
         if (!hook_alive) gem_shift(k);
-        mouse(x, y, b); rest = run_a_bit(); t = now();
-        if (rest > 4) rest = 4;                         /* the mouse is looked at 50 times a second */
+        /* the button as it is now, from the VDI: the AES keeps a click back until it knows that there is no second one, and makes one of two */
+        button(&x, &y, &b); mouse(x, y, b); rest = run_a_bit(); t = now();
+        if (rest > 2) rest = 2;                         /* the mouse is looked at 100 times a second */
         if (t - drawn >= 8 && !hidden) { drawn = t; show(); if (nbands) busy_t = t; }
         if (++count >= 40) { count = 0; name(); look(); }
     }
@@ -596,7 +641,7 @@ int main(int argc, char **argv)
     }
     disk_in(0, disk[0]); disk_in(1, disk[1]);
     conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; pc_init(); jit_init(); pc_boot(); window_picture();
-    outer(pw, ph, &r); win = wind_create(KIND, &r); if (win < 0) { win = 0; say("There is no window left."); goto out; }
+    kind = outer(pw, ph, &r); win = wind_create(kind, &desk); if (win < 0) { win = 0; say("There is no window left."); goto out; }
     name(); wind_open(win, &r); sliders(); if (vown) palette(1);
     Psignal(15, killed); Supexec(hook_on); kbd_on = 1; marks(); graf_mouse(ARROW, 0);
     if (opt_full) full();

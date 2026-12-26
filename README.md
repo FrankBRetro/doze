@@ -22,7 +22,7 @@ With the 386 it has DPMI built in, so programs made with DJGPP run, also under O
 | ( on the number pad | Num Lock |
 
 All other keys go to the PC, with the characters of the ST's own keyboard layout. In the window the PC's mouse pointer is where GEM's is.
-OpenGEM wants quick double-clicks, about a fifth of a second.
+OpenGEM wants quick double-clicks, about a fifth of a second. The window has scroll bars only when it is smaller than the PC's screen: the full-size button changes between the two.
 
 - **PC's colours** (16-colour screens): GEM's colours become the PC's while the window is in front.
 - **Pause in background**: the PC stands still, and needs no processor time, while another window is in front.
