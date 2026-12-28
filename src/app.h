@@ -22,12 +22,13 @@ void pc_rgb(int c, int *rgb);   /* colour c of the 16, 0-63 each */
 /* ---- hw.s */
 extern u8 kbd_on, hook_alive, leave_full, mouse_b; extern short mouse_x, mouse_y;
 extern u8 kring[256]; extern volatile u8 khead; extern void *kbd_old;
-void kbd_hook(void); void ikbd_irq(void); long ticks(void); void *Kbdvbase(void); long VsetMode(int m); long VgetMonitor(void); long VsetScreen(void *l, void *p, int mode);
+enum { LEFT_UNDO = 1, LEFT_BEHIND, LEFT_ASLEEP, LEFT_END };     /* leave_full. Undo; with Control-Alternate F10: it runs on, also in the background; F9: it sleeps; Esc: Doze ends */
+void kbd_new(void); void kbd_hook(void); void ikbd_irq(void); long ticks(void); void *Kbdvbase(void); long VsetMode(int m); long VgetMonitor(void); long VsetScreen(void *l, void *p, int mode);
 void nap(void); long Psignal(int sig, void *f); void Pterm(int code); int have_aes(void); void psg(int r, int v);
 /* ---- main.c */
 extern int video_kind;          /* _VDO: 0 ST, 1 STE, 2 TT, 3 Falcon */
 extern int is_sprint; extern u8 in_full;
-extern u8 quit, want_off;
+extern u8 quit, want_off, no_gem;       /* no_gem: there is no desktop to go back to */
 long now(void);                 /* 200 a second */
 void pace_start(void);
 int run_a_bit(void);            /* the PC for some milliseconds. How long it may rest then, in ticks of 5 ms; 0: not at all */

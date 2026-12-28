@@ -105,15 +105,16 @@ int full_run(void)
         if (video_kind == 1) { wide = R8(0xffff820fL); fine = R8(0xffff8265L); R8(0xffff820fL) = 0; R8(0xffff8265L) = 0; }
         if (mono) R16(0xffff8240L) = 1;
     }
-    fit(); mouse_x = mouse_y = 0; mouse_b = 0; keys_flush(); leave_full = 0;
+    fit(); mouse_x = mouse_y = 0; mouse_b = 0; keys_flush(); kbd_new();
     Bconout(4, 0x08);                                   /* the mouse tells how it moves */
     old = (void *)Setexc(0x46, ikbd_irq);
     rep = R8(0x484); R8(0x484) = rep & ~2;              /* no key repeat, and nothing left for GEM */
     while (Bconstat(2)) Bconin(2);
     pace_start(); last = 0;
-    while (!leave_full && !quit)                        /* Undo */
+    while (!leave_full && !quit)                        /* Undo, or with Control-Alternate F9, F10, Esc */
     {
         int rest = run_a_bit(), x, y, b; long t = now();
+        if (no_gem && (leave_full == LEFT_BEHIND || leave_full == LEFT_ASLEEP)) leave_full = 0;
         x = mouse_x; y = mouse_y; mouse_x -= x; mouse_y -= y; b = (mouse_b >> 1 & 1) | (mouse_b & 1) << 1;
         pc_mouse(x, y, b);
         if (t - last >= 8)                              /* 25 pictures a second */

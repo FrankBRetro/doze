@@ -16,7 +16,7 @@
 #define BARS (PLAIN | SIZER | UPARROW | DNARROW | VSLIDE | LFARROW | RTARROW | HSLIDE)
 static int kind = PLAIN; static GRECT small_r;       /* small_r: where the window was when it was smaller */
 u8 *jit_tabs; extern u16 cpu_type; extern u8 *codemap;
-u8 quit;
+u8 quit, no_gem;
 static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1, opt_sys;
 static int hidden, on_top = 1;          /* hidden: SpriNT shows another workspace */
 static int vdi, win, planes, npens, menu_on; static short scr_w, scr_h; static GRECT desk;
@@ -355,7 +355,7 @@ static void mouse(int x, int y, int b)
 }
 
 /* ---- the menu, made by hand: no resource file ---- */
-enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_640, M_512, M_386, M_SYS, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
+enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_SLEEP, M_640, M_512, M_386, M_SYS, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
 static OBJECT menu[60]; static short item_ob[M_COUNT]; static int mobs;
 static int mob(int parent, int type, long spec, int x, int y, int w, int h)
 {
@@ -375,9 +375,9 @@ static void make_menu(void)
     static const char *const items[4][12] = {
         { "  About Doze...       ", "---------------------", "  1", "  2", "  3", "  4", "  5", "  6", 0 },
         { "  Hard disk C...          ", "  Floppy disk A...    ^\7O ", "  Floppy disk B...        ", "--------------------------", "  Take disk A out         ", "  Take disk B out         ", "--------------------------", "  Quit                ^\7Q ", 0 },
-        { "  Restart             ^\7R ", "  Switch off and on       ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", "--------------------------", "  386 with DPMI           ", "  386, the whole machine  ", 0 },
+        { "  Restart             ^\7R ", "  Switch off and on       ", "  Sleep              ^\7F9 ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", "--------------------------", "  386 with DPMI           ", "  386, the whole machine  ", 0 },
         { "  Full screen         ^\7F ", "--------------------------", "  Pause in background     ", "  Sound                   ", "  PC's colours            ", "  Exact flags             ", "--------------------------", "  Start in full screen    ", 0 } };
-    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, -1, M_640, M_512, -1, M_386, M_SYS }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
+    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, M_SLEEP, -1, M_640, M_512, -1, M_386, M_SYS }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
     short cw, ch, bw, bh; int bar, act, scr, t, i, x, k, box, n, tx[4];
     graf_handle(&cw, &ch, &bw, &bh);
     mob(-1, G_IBOX, 0, 0, 0, scr_w, scr_h);
@@ -401,15 +401,16 @@ static void make_menu(void)
 }
 static void check(int id, int on) { menu_icheck(menu, item_ob[id], on); }
 static void allow(int id, int on) { menu_ienable(menu, item_ob[id], on); }
+static u8 asleep, behind;               /* Control-Alternate-F9: it stands still until that comes again, or full screen or a restart; after F10 it runs on while other windows are in front */
 static void marks(void)
 {
-    check(M_640, opt_mem == 640); check(M_512, opt_mem == 512); check(M_386, use386 && !full386); check(M_SYS, full386); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_mine); check(M_EXACT, opt_exact); check(M_START, opt_full);
+    check(M_SLEEP, asleep); check(M_640, opt_mem == 640); check(M_512, opt_mem == 512); check(M_386, use386 && !full386); check(M_SYS, full386); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_mine); check(M_EXACT, opt_exact); check(M_START, opt_full);
     allow(M_OUTA, fh[0] >= 0); allow(M_OUTB, fh[1] >= 0); allow(M_COLOUR, planes == 4);
 }
 static void name(void)
 {
     static char t[80];
-    if (opt_pause && (!on_top || hidden)) strcpy(t, " Doze (paused) "); else if (bored > 8 || speed <= 0) strcpy(t, " Doze "); else if (speed < 1000) sprintf(t, " Doze: 0.%02d MIPS ", speed / 10); else sprintf(t, " Doze: %d.%d MIPS ", speed / 1000, speed / 100 % 10);
+    if (asleep) strcpy(t, " Doze (asleep: ^\7F9 wakes it) "); else if (opt_pause && !behind && (!on_top || hidden)) strcpy(t, " Doze (paused) "); else if (bored > 8 || speed <= 0) strcpy(t, " Doze "); else if (speed < 1000) sprintf(t, " Doze: 0.%02d MIPS ", speed / 10); else sprintf(t, " Doze: %d.%d MIPS ", speed / 1000, speed / 100 % 10);
     if (win && strcmp(t, title)) { strcpy(title, t); wind_str(win, WF_NAME, title); }
 }
 
@@ -438,7 +439,7 @@ static void save_inf(void)
 
 /* ---- commands ---- */
 static void say(const char *s) { pointer(0); graf_mouse(ARROW, 0); sprintf(msg, "[1][%s][  OK  ]", s); form_alert(1, msg); }
-static void restart(void) { conv_kb = (u16)opt_mem; quit_pc = 0; use386 = opt_386 && can386; full386 = use386 && opt_sys; pm = 0; jit_flush(); pc_boot(); vdirty = 1; }
+static void restart(void) { asleep = 0; conv_kb = (u16)opt_mem; quit_pc = 0; use386 = opt_386 && can386; full386 = use386 && opt_sys; pm = 0; jit_flush(); pc_boot(); vdirty = 1; }
 static int pick(const char *what, char *out)            /* the file selector; fpath keeps the folder */
 {
     short ok = 0; char *s; int r;
@@ -473,7 +474,8 @@ static void full(void)
     int r; u8 k = kbd_on;
     sound_off(); let_go(); pointer(0); palette(0); keys_flush(); kbd_on = 0;
     if (!is_sprint) { wind_update(BEG_UPDATE); graf_mouse(M_OFF, 0); }  /* with a workspace of its own nothing is locked: the others go on */
-    r = full_run();
+    asleep = behind = 0; r = full_run();
+    if (!r) { asleep = leave_full == LEFT_ASLEEP; behind = leave_full == LEFT_BEHIND; if (leave_full == LEFT_END) quit = 1; }
     if (!is_sprint) { graf_mouse(M_ON, 0); wind_update(END_UPDATE); }
     if (r == -1) say("Full screen is not possible|on this screen."); else if (r == -2) say("There is not enough memory|for full screen.");
     while (Cconis()) Crawcin();
@@ -491,7 +493,8 @@ static void command(int id)
     case M_RESET: case M_COLD: restart(); break;
     case M_640: case M_512: opt_mem = id == M_640 ? 640 : 512; restart(); break;
     case M_FULL: full(); break;
-    case M_PAUSE: opt_pause ^= 1; break;
+    case M_PAUSE: opt_pause ^= 1; behind = 0; break;
+    case M_SLEEP: sound_off(); keys_flush(); asleep ^= 1; break;
     case M_SOUND: sound_off(); opt_sound ^= 1; break;
     case M_COLOUR: opt_mine ^= 1; palette(0); pens(); vdirty = 1; break;
     case M_386: case M_SYS:
@@ -530,8 +533,8 @@ static void message(short *m)
         for (i = 0; i < M_COUNT; i++) if (item_ob[i] == m[4]) { menu_tnormal(menu, m[3], 1); command(i); return; }
         menu_tnormal(menu, m[3], 1); break;
     case WM_REDRAW: r.x = m[4]; r.y = m[5]; r.w = m[6]; r.h = m[7]; blit(&r); break;
-    case WM_TOPPED: wind_set(win, WF_TOP, win, 0, 0, 0); top(1); break;
-    case WM_NEWTOP: case WM_ONTOP: top(1); break;
+    case WM_TOPPED: wind_set(win, WF_TOP, win, 0, 0, 0); if (!on_top) behind = 0; top(1); break;
+    case WM_NEWTOP: case WM_ONTOP: if (!on_top) behind = 0; top(1); break;
     case WM_UNTOPPED: top(0); break;
     case WM_BOTTOMED: wind_set(win, WF_BOTTOM, 0, 0, 0, 0); top(0); break;
     case WM_CLOSED: quit = 1; break;
@@ -564,7 +567,7 @@ static void message(short *m)
 static int shortcut(int key, int shift)
 {
     int s = key >> 8 & 255; if ((shift & (K_CTRL | K_ALT)) != (K_CTRL | K_ALT)) return 0;
-    switch (s) { case 0x18: s = M_DISKA; break; case 0x10: s = M_QUIT; break; case 0x13: s = M_RESET; break; case 0x21: s = M_FULL; break; default: return 0; }
+    switch (s) { case 0x18: s = M_DISKA; break; case 0x10: s = M_QUIT; break; case 0x13: s = M_RESET; break; case 0x21: case 0x44: s = M_FULL; break; case 0x43: s = M_SLEEP; break; default: return 0; }
     keys_flush(); command(s); return 1;
 }
 static void loop(void)
@@ -573,7 +576,7 @@ static void loop(void)
     pace_start();
     while (!quit)
     {
-        int run = (on_top && !hidden) || !opt_pause;
+        int run = !asleep && ((on_top && !hidden) || !opt_pause || behind);
         e = evnt_multi(MU_KEYBD | MU_MESAG | (b ? 0 : MU_BUTTON) | (run || hidden ? MU_TIMER : 0), 0x101, 3, 0, 0, 0, 0, 0, m, run ? rest * 5L : 300L, &x, &y, &b, &k, &key, &n);
         if (e & MU_MESAG) { message(m); if (!mine && (m[0] == MN_SELECTED || m[0] == WM_TOPPED)) mine = 2; continue; }           /* that click was GEM's */
         if (e & MU_KEYBD) { if (shortcut(key, k)) continue; if (!hook_alive) gem_key(key, k); }
@@ -610,6 +613,7 @@ static int hard_disk(void)
 /* without GEM: full screen or nothing */
 static int alone(void)
 {
+    no_gem = 1;
     if (!load_inf()) { strcat(home, "DOZE\\"); if (!load_inf() && Fattrib(home, 0, 0) == -34) home[strlen(home) - 5] = 0; }
     if (!memory()) { puts("Doze: there is not enough memory."); return 1; }
     if (!hard_disk()) { puts("Doze: there is no C.IMG."); return 1; }

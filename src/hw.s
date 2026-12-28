@@ -111,20 +111,48 @@ ring:	lea	_kring,a0
 	addq.b	#1,_khead
 	rts
 
+_kbd_new:				; before the keyboard is ours
+	clr.b	ctrl
+	clr.b	alt
+	clr.b	_leave_full
+	rts
 ; ---- full screen: the keyboard's interrupt is ours, and the mouse moves without GEM
 _ikbd_irq:
 	movem.l	d0-d1/a0,-(sp)
 .next:	btst	#7,$fffffc00.w
-	beq.s	.midi
+	beq	.midi
 	move.b	$fffffc02.w,d0
 	tst.b	packet
-	bne.s	.in
+	bne	.in
 	cmp.b	#$61,d0			; Undo is remembered
-	bne.s	.stay
-	st	_leave_full
-.stay:	cmp.b	#$f6,d0
+	bne.s	.no1
+	move.b	#1,_leave_full
+.no1:	cmp.b	#$f6,d0
 	bhs.s	.head
-	bsr	ring
+	move.b	d0,d1
+	and.b	#$7f,d1
+	cmp.b	#$1d,d1			; is Control or Alternate held?
+	bne.s	.no2
+	move.b	d0,ctrl
+.no2:	cmp.b	#$38,d1
+	bne.s	.no3
+	move.b	d0,alt
+.no3:	tst.b	ctrl			; with both: 2 F10, 3 F9, 4 Esc. The PC does not see these
+	ble.s	.its
+	tst.b	alt
+	ble.s	.its
+	moveq	#2,d1
+	cmp.b	#$44,d0
+	beq.s	.leave
+	moveq	#3,d1
+	cmp.b	#$43,d0
+	beq.s	.leave
+	moveq	#4,d1
+	cmp.b	#1,d0
+	bne.s	.its
+.leave:	move.b	d1,_leave_full
+	bra.s	.midi
+.its:	bsr	ring
 	bra.s	.midi
 .head:	move.b	d0,kind			; what follows: so many bytes
 	and.w	#$ff,d0
@@ -302,7 +330,7 @@ _cell_plane:
 	rts
 
 	section	bss
-	xdef	_kring,_khead,_kbd_on,_hook_alive,_leave_full,_mouse_x,_mouse_y,_mouse_b
+	xdef	_kring,_khead,_kbd_on,_hook_alive,_leave_full,_kbd_new,_mouse_x,_mouse_y,_mouse_b
 _mouse_x:	ds.w	1
 _mouse_y:	ds.w	1
 _kring:	ds.b	256
@@ -310,6 +338,8 @@ _khead:	ds.b	1
 _kbd_on:	ds.b	1
 _hook_alive:	ds.b	1
 _leave_full:	ds.b	1
+ctrl:	ds.b	1			; the last byte of these keys: 0 or below: up
+alt:	ds.b	1
 _mouse_b:	ds.b	1
 packet:	ds.b	1
 kind:	ds.b	1

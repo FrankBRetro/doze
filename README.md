@@ -14,7 +14,10 @@ With the 386 it has DPMI built in, so programs made with DJGPP run, also under O
 
 | Keys | |
 |---|---|
-| Control-Alternate-F | full screen; **Undo** comes back |
+| Control-Alternate-F or F10 | full screen; **Undo** comes back |
+| Control-Alternate-F10 | in full screen: back to the window, and the PC runs on, even while another window is in front |
+| Control-Alternate-F9 | sleep: back to the window, and the PC stands still. The same keys, or full screen, wake it |
+| Control-Alternate-Esc | in full screen: ends Doze |
 | Control-Alternate-O | a floppy disk image for A: (`.IMG`, `.IMA`, `.ST`: sectors one after another) |
 | Control-Alternate-R | restart |
 | Control-Alternate-Q | quit |
