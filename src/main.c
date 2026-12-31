@@ -17,8 +17,8 @@
 static int kind = PLAIN; static GRECT small_r;       /* small_r: where the window was when it was smaller */
 u8 *jit_tabs; extern u16 cpu_type; extern u8 *codemap;
 u8 quit, no_gem;
-static u8 opt_pause = 1, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1, opt_sys;
-static int hidden, on_top = 1;          /* hidden: SpriNT shows another workspace */
+static u8 opt_pause, opt_sound = 1, opt_mine, opt_full; static int opt_mem = 640, opt_ext = 16; static u8 opt_386 = 1, opt_sys;
+static u8 behind; static int hidden, on_top = 1;          /* hidden: SpriNT shows another workspace */
 static int vdi, win, planes, npens, menu_on; static short scr_w, scr_h; static GRECT desk;
 static int scroll_x, scroll_y;
 static char home[160], disk[3][160], fpath[200], fname[100], title[80], msg[300];       /* disk: A, B, C */
@@ -119,7 +119,7 @@ static void tone(int p)
 void sound_off(void) { tone(0); }
 static void speaker(void)
 {
-    long d = opt_sound && on_top && !hidden ? pc_speaker() : 0;
+    long d = opt_sound && ((on_top && !hidden) || !opt_pause || behind) ? pc_speaker() : 0;
     d = d * 107 / 1021; if (d > 4095 || (d && d < 8)) d = d > 4095 ? 4095 : 0; tone((int)d);        /* 1193182 Hz / divider = 125000 Hz / period */
 }
 
@@ -425,7 +425,7 @@ static int load_inf(void)
     {
         char *v = strchr(s, '='); int k; if (!v) continue; *v++ = 0; k = atoi(v); if (strlen(v) > 150) continue;
         if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "path")) strcpy(fpath, v);
-        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "pause")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
+        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "rest")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
     }
     return 1;
 }
@@ -433,7 +433,7 @@ static void save_inf(void)
 {
     char b[180]; int h; static char t[1000];
     inf_name(b); h = (int)Fcreate(b, 0); if (h < 0) return;
-    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\nextended=%d\r\npause=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_386 ? 386 : 286, opt_sys, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
+    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\nextended=%d\r\nrest=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_386 ? 386 : 286, opt_sys, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
     Fwrite(h, (long)strlen(t), t); Fclose(h);
 }
 
@@ -493,7 +493,7 @@ static void command(int id)
     case M_RESET: case M_COLD: restart(); break;
     case M_640: case M_512: opt_mem = id == M_640 ? 640 : 512; restart(); break;
     case M_FULL: full(); break;
-    case M_PAUSE: opt_pause ^= 1; behind = 0; break;
+    case M_PAUSE: opt_pause ^= 1; behind = 0; save_inf(); break;
     case M_SLEEP: sound_off(); keys_flush(); asleep ^= 1; break;
     case M_SOUND: sound_off(); opt_sound ^= 1; break;
     case M_COLOUR: opt_mine ^= 1; palette(0); pens(); vdirty = 1; break;
