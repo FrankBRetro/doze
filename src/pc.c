@@ -179,7 +179,7 @@ static int disk(int d, int w, u32 lba, int n, u32 a)
 static void int16(void)
 {
     int f = rAH, h, k;
-    if (!shared && share[0] && share[0] != '-' && rdw(0x21 * 4 + 2) != 0xf000) { shared = 9; if (!folder_there() && rdw(0x2f * 4 + 2) != 0xf000) { cpu.ip = 0x368; return; } }        /* DOS runs: first asks it where its data is */
+    if (!shared && share[0] && share[0] != '-' && rdw(0x21 * 4 + 2) != 0xf000) { int there = folder_there(); shared = there == 2 ? 9 : 1; if (!there && rdw(0x2f * 4 + 2) != 0xf000) { cpu.ip = 0x368; return; } }        /* DOS runs: first asks it where its data is */
     switch (f)
     {
     case 0: case 0x10:

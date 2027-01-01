@@ -198,5 +198,5 @@ int folder_int(void)
     sCS = old_seg; cpu.ip = old_off; return 0;
 }
 void folder_start(void) { dosds = LIN(sDS, 0); sda = dosds + 0x320; drive_in(); }       /* DOS's data is at DS */
-int folder_there(void) { return dosds ? (drive_in(), 1) : 0; }      /* 0: DOS has to be asked where its data is */
+int folder_there(void) { return dosds ? drive_in() ? 2 : 1 : 0; }   /* 0: DOS has to be asked where its data is, 2: the drive is there */
 void folder_reset(void) { letter = 0; dosds = 0; old_seg = 0; host_closeall(); }
