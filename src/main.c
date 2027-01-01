@@ -710,6 +710,16 @@ static int memory(void)
     jit_size = most - (planes ? 100000L : 200000L); if (jit_size > 800000L) jit_size = 800000L; if (jit_size < 80000L) return 0;
     jit_buf = want(jit_size); return jit_buf != 0;
 }
+/* Fattrib() says "not there" of every folder before TOS 4 */
+static int is_folder(const char *name)
+{
+    static char dta[44];
+    long was = Fgetdta(), r;
+    Fsetdta(dta);
+    r = Fsfirst(name, 0x10);
+    Fsetdta((void *)was);
+    return r >= 0 && dta[21] & 0x10;
+}
 /* DOZE.INF names a folder, or there is one with the name DRIVE_D beside Doze */
 static void drive_d(void)
 {
@@ -718,7 +728,7 @@ static void drive_d(void)
     if (!share[0])
     {
         sprintf(f, "%sDRIVE_D", home);
-        if (Fattrib(f, 0, 0) >= 0)
+        if (is_folder(f))
         {
             strcpy(share, f);
         }
