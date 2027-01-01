@@ -10,8 +10,8 @@
 #ifdef HOST
 #include <setjmp.h>
 static jmp_buf jb;
-#define MARK() setjmp(jb)
-#define BACK() longjmp(jb, 1)
+#define MARK() _setjmp(jb)      /* without the signals: saving them is a call of the system on a Mac */
+#define BACK() _longjmp(jb, 1)
 #else
 int sys_mark(void); void sys_back(void);                /* hw386.s: they keep d2-d7, a2-a6 and the stack */
 #define MARK() sys_mark()
@@ -59,12 +59,21 @@ static void exc(int n, u32 e) { xn = n; xe = e; BACK(); }
 #define gp(e) exc(13, e)
 #define ud() exc(6, 0)
 
+/* The PC's cores see each other's writes in their order, and a long all at once. An Arm processor has to be told so */
+#if defined(HOST) && defined(__aarch64__)
+#define SEEN() do { if (cores_n > 1) __asm__ __volatile__ ("dmb ishld" : : : "memory"); } while (0)
+#define ORDER() do { if (cores_n > 1) __asm__ __volatile__ ("dmb ishst" : : : "memory"); } while (0)
+#else
+#define SEEN()
+#define ORDER()
+#endif
+
 /* ---- paging. The TLB has an entry for each kind of access: user or not, write or not ---- */
 #define NTLB 2048
 static struct { u32 tag, phys; } tlb[NTLB];
 static u32 fpage; static u8 *fwin;        /* the page that instructions come from: its address with 1 for ring 3 and 2 for valid, and where it is */
 static void tlb_flush(void) { int i; fpage = 0; for (i = 0; i < NTLB; i++) tlb[i].tag = 0; }
-static void pw(u32 a, u32 v) { u8 *p = ram + a; p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
+static void pw(u32 a, u32 v) { u8 *p = ram + a; ORDER(); p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
 static u32 walk(u32 lin, int user, int wr)
 {
     u32 d, t, e, a = (cr3 & 0xfffff000UL) + (lin >> 20 & 0xffc), b;
@@ -92,7 +101,16 @@ static u32 lrd(u32 a, int z, int user)
     u32 p, v; int i, n = 1 << z;
     if (PG && (a & 0xfff) + n > 0x1000) { for (v = 0, i = 0; i < n; i++) v |= (u32)rb_(phys(a + i, user, 0)) << (8 * i); return v; }
     p = phys(a, user, 0);
-    if (p < ramsize - 4 && !vplanar) { u8 *q = ram + p; return z == 2 ? (u32)(q[0] | q[1] << 8) | (u32)(q[2] | q[3] << 8) << 16 : (u32)(z ? q[0] | q[1] << 8 : q[0]); }
+    if (p < ramsize - 4 && !vplanar) 
+    {
+        u8 *q = ram + p;
+#ifdef HOST
+        if (z == 2) memcpy(&v, q, 4); else if (z) { u16 w; memcpy(&w, q, 2); v = w; } else v = *q;
+        SEEN(); return v;
+#else
+        return z == 2 ? (u32)(q[0] | q[1] << 8) | (u32)(q[2] | q[3] << 8) << 16 : (u32)(z ? q[0] | q[1] << 8 : q[0]);
+#endif
+    }
     if (IN_APIC(p)) return apic_rd(p);
     return z == 2 ? rl(p) : (u32)(z ? rw_(p) : rb_(p));
 }
@@ -108,7 +126,13 @@ static void lwr(u32 a, u32 v, int z, int user)
     p = phys(a, user, 1);
     if (p < ramsize - 4 && !vplanar && !codemap[p >> 3] && !codemap[(p + 3) >> 3])
     {
-        u8 *q = ram + p; q[0] = (u8)v; if (z) { q[1] = (u8)(v >> 8); if (z == 2) { v >>= 16; q[2] = (u8)v; q[3] = (u8)(v >> 8); } } return;
+        u8 *q = ram + p;
+#ifdef HOST
+        ORDER(); if (z == 2) memcpy(q, &v, 4); else if (z) { u16 w = (u16)v; memcpy(q, &w, 2); } else *q = (u8)v;
+#else
+        q[0] = (u8)v; if (z) { q[1] = (u8)(v >> 8); if (z == 2) { v >>= 16; q[2] = (u8)v; q[3] = (u8)(v >> 8); } }
+#endif
+        return;
     }
     if (p >= 0xc0000UL && p < 0x100000UL) return;
     if (IN_APIC(p)) { apic_wr(p, v); return; }
