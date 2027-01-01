@@ -82,7 +82,7 @@ void pc_run(int n)
             int was = ctx.cyc; u8 v = vplanar;
             if (pm) { ctx.cyc = (short)(sys_run(was + 1) - 1); if (v != vplanar) screen(); }
             else { if (cpu.fl & F_I && (k = pc_int()) >= 0) { int_to(k); halted = 0; } if (!halted) { ctx.pend = (u16)pc_ready(); run_cpu(); } }
-            hw_ran(was - ctx.cyc); if (halted && !hw_ready()) return;
+            hw_ran(was - ctx.cyc); if (halted && !pc_ready()) return;
             continue;
         }
         if ((pm ? (int)c3.fl : cpu.fl) & F_I && (k = pc_int()) >= 0) { if (!dpmi_irq(k)) int_to(k); halted = 0; }

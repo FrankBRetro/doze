@@ -6,7 +6,7 @@ extern u8 cpu486, hw_poke;
 extern u8 full386;              /* the whole 386, instead of the one with the DPMI host */
 extern u8 sys_again;            /* 1: the BIOS has started the PC again; 2: a chip wants it */
 extern long sys_faults[32];     /* how often there was each exception */
-void sys_reset(void);
+void sys_reset(void); void sys_enter(void);
 void sys_real(void);            /* an instruction of real mode that needs it: from cpu, and back unless there is protected mode now */
 int sys_run(int n);             /* up to n instructions, while pm is set. What is left of n */
 u8 *sys_bios(u32 lin);          /* memory for the BIOS: through the pages, if a program in virtual 8086 mode has called it */

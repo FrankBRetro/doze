@@ -5,6 +5,7 @@
 #include "jit.h"
 #include "pm.h"
 #include "sys.h"
+#include "cores.h"
 #include <string.h>
 #ifdef HOST
 #include <setjmp.h>
@@ -50,6 +51,7 @@ u8 full386;                     /* this 386 is used, and not the DPMI host's */
 static struct { u32 r[8], ip, fl; } sv;                 /* as the instruction began */
 static struct { C386 c; SEG g[6]; u8 cpl; } hv; static u8 heavy;        /* before a change of segments */
 static int xn, dn; static u32 xe; static u8 delivering, ext, hold;      /* hold: no interrupt after MOV SS and STI */
+static u8 lk; static u32 lkv;           /* an instruction with LOCK, while there are other cores; what it has read */
 static u8 bvm;                  /* the BIOS works for a program in virtual 8086 mode, with paging */
 long sys_faults[32];
 
@@ -91,6 +93,7 @@ static u32 lrd(u32 a, int z, int user)
     if (PG && (a & 0xfff) + n > 0x1000) { for (v = 0, i = 0; i < n; i++) v |= (u32)rb_(phys(a + i, user, 0)) << (8 * i); return v; }
     p = phys(a, user, 0);
     if (p < ramsize - 4 && !vplanar) { u8 *q = ram + p; return z == 2 ? (u32)(q[0] | q[1] << 8) | (u32)(q[2] | q[3] << 8) << 16 : (u32)(z ? q[0] | q[1] << 8 : q[0]); }
+    if (IN_APIC(p)) return apic_rd(p);
     return z == 2 ? rl(p) : (u32)(z ? rw_(p) : rb_(p));
 }
 static void lwr(u32 a, u32 v, int z, int user)
@@ -108,6 +111,7 @@ static void lwr(u32 a, u32 v, int z, int user)
         u8 *q = ram + p; q[0] = (u8)v; if (z) { q[1] = (u8)(v >> 8); if (z == 2) { v >>= 16; q[2] = (u8)v; q[3] = (u8)(v >> 8); } } return;
     }
     if (p >= 0xc0000UL && p < 0x100000UL) return;
+    if (IN_APIC(p)) { apic_wr(p, v); return; }
     if (z == 2) wl(p, v); else if (z) ww_(p, (int)(v & 0xffff)); else wb_(p, (int)(v & 255));
 }
 #define US (cpl == 3)
@@ -347,11 +351,13 @@ int fault_log(int n, u32 e, u32 cr2, u32 cs, u32 ip, int cpl, int again);
 static void deliver(void)
 {
     restore();
+    if (xn < 0) { xn = 0; return; }             /* LOCK: another core was there first. Once more */
 #ifdef FAULTLOG
     fault_log(xn, xe, cr2, c3.s[1], c3.ip, cpl, delivering);
 #endif
     if (delivering)
     {
+        if (dn == 8 && core_me) { cores->init[core_me] = 1; halted = 1; delivering = 0; return; }
         if (dn == 8) { pc_boot(); delivering = 0; return; }                     /* the third: a real PC starts again */
         if ((contrib(dn) && contrib(xn)) || (dn == 14 && (xn == 14 || contrib(xn)))) { xn = 8; xe = 0; }
     }
@@ -489,8 +495,30 @@ static void modrm(void)
     m_off = o; m_seg = ovr >= 0 ? ovr : s;
 }
 static void mem(void) { modrm(); if (m_mod == 3) ud(); }
-static u32 ge(int z) { return m_mod == 3 ? getr(m_rm, z) : rs(m_seg, m_off, z); }
-static void pe(u32 v, int z) { if (m_mod == 3) setr(m_rm, v, z); else ws(m_seg, m_off, v, z); }
+/* LOCK: writes v, if what was read is still there. Else the instruction is done again */
+static u32 as_stored(u32 v, int z)
+{
+#ifndef HOST
+    return z == 2 ? v >> 24 | (v >> 8 & 0xff00) | (v << 8 & 0xff0000UL) | v << 24 : z ? (v >> 8 & 255) | (v & 255) << 8 : v;
+#else
+    return v;
+#endif
+}
+static void atomic(u32 v, int z)
+{
+    u32 at = ck(m_seg, m_off, 1UL << z, 1), p;
+    if ((at & 0xfff) + (1U << z) > 0x1000 || (z && at & 1)) { lwr(at, v, z, US); return; }        /* nobody's lock is there */
+    p = phys(at, US, 1);
+    if (p >= ramsize - 4 || (p >= 0xa0000UL && p < 0x100000UL) || codemap[p >> 3]) { lwr(at, v, z, US); return; }
+    if (!core_cas(ram + p, as_stored(lkv, z), as_stored(v, z), z)) { xn = -1; BACK(); }
+}
+static u32 ge(int z)
+{
+    if (m_mod == 3) return getr(m_rm, z);
+    if (lk) return lkv = rs(m_seg, m_off, z);
+    return rs(m_seg, m_off, z);
+}
+static void pe(u32 v, int z) { if (m_mod == 3) setr(m_rm, v, z); else if (lk) atomic(v, z); else ws(m_seg, m_off, v, z); }
 static void fl(u32 mask, u32 v) { c3.fl = (c3.fl & ~mask) | (v & mask); }
 static const u32 msk[3] = { 0xff, 0xffff, 0xffffffffUL };
 
@@ -677,18 +705,18 @@ static void locked(int o)
 }
 static void step(void)
 {
-    int o, rep = 0, w, z, n, lk = 0; u32 v, t; ovr = -1; os = as = c3.big;
+    int o, rep = 0, w, z, n, lock = 0; u32 v, t; ovr = -1; lk = 0; os = as = c3.big;
     for (;;)
     {
         o = (int)f8(); if (o & 0x80 ? o < 0xf0 || o > 0xf3 : (o & 0xe7) != 0x26 && (o < 0x64 || o > 0x67)) break;          /* no prefix */
         switch (o)
         {
         case 0x26: ovr = 0; continue; case 0x2e: ovr = 1; continue; case 0x36: ovr = 2; continue; case 0x3e: ovr = 3; continue; case 0x64: ovr = 4; continue; case 0x65: ovr = 5; continue;
-        case 0x66: os = !c3.big; continue; case 0x67: as = !c3.big; continue; case 0xf2: case 0xf3: rep = o; continue; case 0xf0: lk = 1; continue;
+        case 0x66: os = !c3.big; continue; case 0x67: as = !c3.big; continue; case 0xf2: case 0xf3: rep = o; continue; case 0xf0: lock = 1; continue;
         }
         break;
     }
-    if (lk) locked(o);
+    if (lock) { locked(o); lk = cores_on; }
     w = o & 1; z = w ? os ? 2 : 1 : 0;
     if (o < 0x40 && (o & 7) < 6)
     {
@@ -729,7 +757,7 @@ static void step(void)
     case 0x81: modrm(); t = ge(z); v = alu386(m_reg, t, fimm(z), z); if (m_reg != 7) pe(v, z); break;
     case 0x83: modrm(); t = ge(z); v = f8(); v = alu386(m_reg, t, SX8(v), z); if (m_reg != 7) pe(v, z); break;
     case 0x84: case 0x85: modrm(); alu386(4, ge(z), getr(m_reg, z), z); break;
-    case 0x86: case 0x87: modrm(); v = ge(z); pe(getr(m_reg, z), z); setr(m_reg, v, z); break;
+    case 0x86: case 0x87: modrm(); lk = cores_on; v = ge(z); pe(getr(m_reg, z), z); setr(m_reg, v, z); break;
     case 0x88: case 0x89: modrm(); pe(getr(m_reg, z), z); break; case 0x8a: case 0x8b: modrm(); setr(m_reg, ge(z), z); break;
     case 0x8c: modrm(); if (m_reg > 5) ud(); if (m_mod == 3) setr(m_rm, c3.s[m_reg], os ? 2 : 1); else ws(m_seg, m_off, c3.s[m_reg], 1); break;
     case 0x8e: modrm(); if (m_reg > 5 || m_reg == 1) ud(); load(m_reg, (int)ge(1)); if (m_reg == 2) hold = 1; break;
@@ -830,7 +858,7 @@ int sys_run(int n)
     if (MARK()) deliver();                      /* and again, if delivering it fails */
     while (left > 0 && pm && !quit_pc)
     {
-        if (hw_poke && c3.fl & FI && !hold && (i = pc_int()) >= 0) { halted = 0; outside(i); }
+        if ((hw_poke || *core_poke) && c3.fl & FI && !hold && (i = pc_int()) >= 0) { halted = 0; outside(i); }
         if (halted) break;
         hold = 0; sv.ip = c3.ip; sv.fl = c3.fl; sv.r[0] = c3.r[0]; sv.r[1] = c3.r[1]; sv.r[2] = c3.r[2]; sv.r[3] = c3.r[3]; sv.r[4] = c3.r[4]; sv.r[5] = c3.r[5]; sv.r[6] = c3.r[6]; sv.r[7] = c3.r[7];
 #ifdef FAULTLOG
@@ -838,7 +866,7 @@ int sys_run(int n)
 #endif
         left--; step();
         if (sv.fl & FT && c3.fl & FT && !hold) { dr[6] |= 0x4000; outside(1); }
-        if (!PE && plain()) leave();
+        if (!PE && !core_me && plain()) leave();
     }
     return left;
 }

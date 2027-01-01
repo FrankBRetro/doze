@@ -4,7 +4,11 @@
 #include "doze.h"
 #include "pm.h"
 #include "sys.h"
+#include "cores.h"
 #include <string.h>
+#ifdef HOST
+#include <stdio.h>
+#endif
 
 CPU cpu;
 u8 *ram;
@@ -51,7 +55,7 @@ void int_to(int n)
 /* ---- interrupts from outside ---- */
 int pc_int(void)
 {
-    int w; if (full386) return hw_int();
+    int w; if (full386) { if (*core_poke && (w = apic_int()) >= 0) return w; return hw_int(); }
     w = irqs & ~busy_irq & ~mask_irq;
     if (!w) return -1;
     if (w & 1) { irqs &= ~1; busy_irq |= 1; return 8; }
@@ -63,7 +67,7 @@ int pc_int(void)
 }
 int pc_ready(void)
 {
-    int w; if (full386) return hw_ready();
+    int w; if (full386) return *core_poke || hw_ready();
     w = irqs & ~busy_irq & ~mask_irq;
     return (w & 1) || (w & 2 && !(busy_irq & 1)) || (w & 48 && !(busy_irq & 3));
 }
@@ -388,6 +392,9 @@ int pc_in(int p)
 }
 void pc_out(int p, int v)
 {
+#ifdef HOST
+    if (p == 0xe9) { fputc(v, stderr); return; }        /* as in Bochs: for a kernel's own tests */
+#endif
     if (p >= 0x3b0 && p < 0x3e0) { vga_out(p, v); return; }
     if (full386 && hw_out(p, v)) return;
     if (!full386 && (dma_out(p, v) || snd_out(p, v))) return;
@@ -453,6 +460,7 @@ void pc_boot(void)
     static const u8 s74[] = { 0x60, 0x1e, 0x06, 0x0f, 0xff, 0x74, 0x2e, 0xff, 0x1e, 0x00, 0x0f, 0x07, 0x1f, 0x61, 0x0f, 0xff, 0xf8, 0xcf };    /* pusha push ds push es ... call far cs:[0F00] ... */
     static const u8 conf[] = { 8, 0, 0xfc, 1, 0, 0x70, 0, 0, 0, 0 };
     int i;
+    cores_stop();
     memset(ram, 0, 0xa0000L); memset(ram + 0xa0000L, 0, 0x50000L); memset(ram + 0xf0000L, 0xf4, 0x10000L);
     if (full386 && pm) { sys_again = 1; pm = 0; }
     snd_reset(); irqs = busy_irq = mask_irq = 0; kh = kt = 0; halted = 0; e0 = 0;
@@ -487,7 +495,7 @@ void pc_boot(void)
     wrw(BDA + 0x1a, 0x1e); wrw(BDA + 0x1c, 0x1e); wrw(BDA + 0x80, 0x1e); wrw(BDA + 0x82, 0x3e); ram[BDA + 0x75] = (u8)((dsk_size(0x80) ? 1 : 0) + (dsk_size(0x81) ? 1 : 0)); ram[BDA + 0x96] = 0x10;
     set_ticks(); video_reset(); mreset();
     for (i = 0; i < 8; i++) cpu.r[i] = 0;
-    sDS = sES = sSS = 0; rSP = 0x7c00; cpu.fl = 2; sCS = 0xffff; cpu.ip = 0; dpmi_reset(); memcpy(rom, ram + 0xf0000UL, 65536UL); ram_changed(0, 0x100000L);
+    sDS = sES = sSS = 0; rSP = 0x7c00; cpu.fl = 2; sCS = 0xffff; cpu.ip = 0; dpmi_reset(); cores_tables(); memcpy(rom, ram + 0xf0000UL, 65536UL); ram_changed(0, 0x100000L);
 }
 /* the reset line, from a chip */
 void pc_reset(void)

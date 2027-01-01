@@ -15,6 +15,7 @@
    Changed code: stores, except to the stack, look at codemap, one byte for 8 of memory. */
 #include "doze.h"
 #include "jit.h"
+#include "cores.h"
 #include "pm.h"
 #include "sys.h"
 
@@ -212,7 +213,7 @@ hit:
         f = &b->next;
     }
 }
-void code_write(u32 a) { if (full386 && rom_write(a, 1)) return; if (a >= LOW3) changed3(a, 1); else changed(a, 1); }
+void code_write(u32 a) { if (core_me) return; if (full386 && rom_write(a, 1)) return; if (a >= LOW3) changed3(a, 1); else changed(a, 1); }
 void ram_changed(u32 a, u32 n)
 {
     if (!n || !codemap) return;

@@ -72,6 +72,12 @@ When the PC only waits for a key, Doze gives nearly all its time away.
 
 Started from the AUTO folder or without an AES, Doze goes to full screen at once. It looks for `DOZE.INF` and `C.IMG` in the current folder and in `DOZE\`.
 
+
+**Several processors.** *PC > 2, 3 or 4 processors* (`cores=` in DOZE.INF) gives the whole machine more than one 486, under SpriNT only: each is a process of its own, Doze once more, which
+SpriNTtoMac puts on a processor of the Mac. They are as on a real PC: Intel's and ACPI's tables name them, INIT and start-up interrupts start them, and they call each other through local
+APICs; there is no I/O APIC and no timer in them. `LOCK` and `XCHG` are one step for all. An ordinary write may be seen later by others than on a real PC, unless one of those follows:
+that is enough for SpriNTtoDOS, and not promised for other systems. `tests/cores.asm` is CORES.COM, which lets all of them count together, in Doze or on a real PC with plain DOS.
+
 ## The PC
 
 8086, 186 and 286 instructions in real mode, those of the 386 with 32 bits, too; protected mode through DPMI only, for programs with 16 or 32 bits. 640 KB, 64 KB more at FFFF:0010, extended memory through DPMI. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours. A VESA BIOS (VBE 2.0): 320 x 200, 640 x 480, 800 x 600, 1024 x 768 and 1280 x 1024 with 15, 16 and 32 bits a pixel; 256 colours in all of these but the first, and in 640 x 400; 800 x 600 with 16 colours. In banks of 64K, and with a 386 as a linear frame buffer, too. On an Atari screen with fewer colours a pattern makes up for the rest. The pictures take 5 MB beside the PC's extended memory; if there is less, 3 MB, for modes up to 1024 x 768, or none, and then there are only 256 colours. `tests/vesatest.asm` shows every mode. Those with more than 640 dots in a line in the window only. FreeGEM's drivers for it work (`SDW649.VGA` for 640 x 480): put one into `C:\GEMAPPS\GEMSYS` in place of `SDPSC9.VGA`.
