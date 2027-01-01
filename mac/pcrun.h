@@ -5,6 +5,8 @@
 #include <stdint.h>
 /* Before there is a window or a thread: the other cores are made with fork(). 0: no memory */
 int pcrun_make(int megabytes, int cores);
+/* before the start: 0 a Sound Blaster 16, 1 AC'97, 2 HD Audio */
+void pcrun_card(int kind);
 /* the disk image as C:, and a folder as D: (NULL or "": none). 0: it is no disk. The PC runs from now on */
 int pcrun_start(const char *image, const char *folder);
 void pcrun_end(void);           /* stops all cores, and the image is complete */

@@ -549,6 +549,10 @@ int pcrun_make(int megabytes, int cores_)
     cores_make(cores_);
     return 1;
 }
+void pcrun_card(int kind)
+{
+    snd_kind = kind > 0 && kind < 3 ? (u8)kind : 0;
+}
 int pcrun_start(const char *image, const char *folder)
 {
     disk = fopen(image, "r+b");

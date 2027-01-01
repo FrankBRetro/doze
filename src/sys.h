@@ -31,4 +31,8 @@ u32 alu386(int op, u32 a, u32 b, int z); u32 incdec386(u32 a, int down, int z); 
 int cond386(int k); u32 szp386(u32 v, int z);
 void umul64(u32 a, u32 b, u32 *hi, u32 *lo); void smul64(u32 a, u32 b, u32 *hi, u32 *lo);
 int udiv64(u32 hi, u32 lo, u32 d, u32 *q, u32 *r); int sdiv64(u32 hi, u32 lo, u32 d, u32 *q, u32 *r);
+void hw_aux(int on);
+/* pcisound.c */
+extern u8 snd_kind; int pcis_in(int port); int pcis_out(int port, int v); void pcis_reset(void); void pcis_time(void);
+int chip_is(u32 a); u32 chip_rd(u32 a, int z); void chip_wr(u32 a, u32 v, int z);
 #endif

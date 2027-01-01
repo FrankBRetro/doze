@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""mkdisk.py IMAGE MB MBR.BIN BOOTSECTOR FOLDER [LABEL]: a hard disk image with one FAT16 partition that holds the folder. KERNEL.SYS goes first.
+"""mkdisk.py IMAGE MB MBR.BIN BOOTSECTOR FOLDER [LABEL [usb]]: a hard disk image with one FAT16 partition that holds the folder. KERNEL.SYS goes first. usb: as a BIOS sees a USB key,
+with 255 heads, and a partition that is read by the number of its sectors.
 Doze - GPL-2.0-or-later, (c) 2026 Francis C Bullen"""
 import sys, os, struct, time
 img, mb, mbr, boot, top = sys.argv[1:6]; label = (sys.argv[6] if len(sys.argv) > 6 else 'DOZE').ljust(11)[:11].encode()
-H, S = 16, 63; cyl = int(mb) * 2048 // (H * S); total = cyl * H * S; start = S; n = total - start
-spc = 4 if n < 131072 else 8; root = 512; res = 1; fat = 1
+usb = len(sys.argv) > 7 and sys.argv[7] == 'usb'; H, S = (255, 63) if usb else (16, 63); cyl = int(mb) * 2048 // (H * S); total = cyl * H * S; start = S; n = total - start
+spc = 4 if n < 131072 else 8 if n < 524288 else 16; root = 512; res = 1; fat = 1
 while True:
     cl = (n - res - 2 * fat - root // 16) // spc; need = ((cl + 2) * 2 + 511) // 512
     if need <= fat: break
@@ -44,5 +45,5 @@ b = bytearray(open(boot, 'rb').read()[:512]); b[3:11] = b'DOZE1.0 '
 b[11:62] = struct.pack('<HBHBHHBHHHII', 512, spc, res, 2, root, n if n < 65536 else 0, 0xf8, fat, S, H, start, n if n >= 65536 else 0) + struct.pack('<BBBI', 0x80, 0, 0x29, 0x19861225) + label + b'FAT16   '
 data[:512] = b
 m = bytearray(open(mbr, 'rb').read().ljust(512, b'\0')); e = cyl - 1
-m[446:462] = bytes([0x80, 1, 1, 0, 6, H - 1, S | (e >> 2 & 0xc0), e & 255]) + struct.pack('<II', start, n); m[510:512] = b'\x55\xaa'
+m[446:462] = bytes([0x80, 1, 1, 0, 14 if usb else 6, H - 1, S | (e >> 2 & 0xc0), e & 255]) + struct.pack('<II', start, n); m[510:512] = b'\x55\xaa'
 open(img, 'wb').write(bytes(m) + bytes((S - 1) * 512) + data); print('%s: %d of %d K used, C/H/S %d/%d/%d' % (img, (nxt - 2) * spc // 2, cl * spc // 2, cyl, H, S))

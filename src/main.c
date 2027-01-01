@@ -479,7 +479,7 @@ static int load_inf(void)
     {
         char *v = strchr(s, '='); int k; if (!v) continue; *v++ = 0; k = atoi(v); if (strlen(v) > 150) continue;
         if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "d")) strcpy(share, v); else if (!strcmp(s, "path")) strcpy(fpath, v);
-        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "cores")) opt_cores = k < 1 ? 1 : k > CORES ? CORES : k; else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 128 ? 128 : k; else if (!strcmp(s, "rest")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
+        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "cores")) opt_cores = k < 1 ? 1 : k > CORES ? CORES : k; else if (!strcmp(s, "card")) snd_kind = (u8)(k > 0 && k < 3 ? k : 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 128 ? 128 : k; else if (!strcmp(s, "rest")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
     }
     return 1;
 }
@@ -487,7 +487,7 @@ static void save_inf(void)
 {
     char b[180]; int h; static char t[1000];
     inf_name(b); h = (int)Fcreate(b, 0); if (h < 0) return;
-    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nd=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\ncores=%d\r\nextended=%d\r\nrest=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], share, opt_mem, opt_386 ? 386 : 286, opt_sys, opt_cores, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
+    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nd=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\ncores=%d\r\nextended=%d\r\nrest=%d\r\nsound=%d\r\ncard=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], share, opt_mem, opt_386 ? 386 : 286, opt_sys, opt_cores, opt_ext, opt_pause, opt_sound, snd_kind, opt_mine, opt_full, fpath);
     Fwrite(h, (long)strlen(t), t); Fclose(h);
 }
 

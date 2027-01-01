@@ -112,6 +112,7 @@ static u32 lrd(u32 a, int z, int user)
 #endif
     }
     if (IN_APIC(p)) return apic_rd(p);
+    if (p >= 0xfe000000UL && chip_is(p)) return chip_rd(p, z);
     return z == 2 ? rl(p) : (u32)(z ? rw_(p) : rb_(p));
 }
 static void lwr(u32 a, u32 v, int z, int user)
@@ -136,6 +137,7 @@ static void lwr(u32 a, u32 v, int z, int user)
     }
     if (p >= 0xc0000UL && p < 0x100000UL) return;
     if (IN_APIC(p)) { apic_wr(p, v); return; }
+    if (p >= 0xfe000000UL && chip_is(p)) { chip_wr(p, v, z); return; }
     if (z == 2) wl(p, v); else if (z) ww_(p, (int)(v & 0xffff)); else wb_(p, (int)(v & 255));
 }
 #define US (cpl == 3)

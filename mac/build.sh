@@ -4,7 +4,7 @@
 #   sh build.sh run      and starts it
 set -e
 cd "$(dirname "$0")"
-S="interp cpu386 sys386 cores hw386 sound fpu dpmi pc folder video vesa font"
+S="interp cpu386 sys386 cores hw386 sound pcisound fpu dpmi pc folder video vesa font"
 B=build; A=Doze.app; mkdir -p $B "$A/Contents/MacOS" "$A/Contents/Resources"
 export MACOSX_DEPLOYMENT_TARGET=12.0
 L=

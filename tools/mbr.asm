@@ -20,7 +20,36 @@ go:	mov	si, 0x7be
 	add	si, 16
 	loop	.find
 	int	0x18
-.this:	mov	dx, [si]		; drive and head
+.this:	mov	dl, [si]		; the drive. A BIOS may have given us another number for it
+	mov	bp, 5			; a USB key may need a moment
+.again:	push	si
+	mov	ah, 0x41		; can it count sectors from the beginning? Then the geometry does not matter
+	mov	bx, 0x55aa
+	int	0x13
+	pop	si
+	jc	.old
+	cmp	bx, 0xaa55
+	jne	.old
+	test	cl, 1
+	je	.old
+	push	si
+	xor	ax, ax
+	push	ax
+	push	ax
+	push	word [si+10]
+	push	word [si+8]
+	push	ax
+	push	word 0x7c00
+	inc	ax
+	push	ax
+	push	word 16
+	mov	si, sp
+	mov	ah, 0x42
+	int	0x13
+	lea	sp, [si+16]
+	pop	si
+	jnc	.ok
+.old:	mov	dh, [si+1]		; head, sector and cylinder
 	mov	cx, [si+2]
 	mov	bx, 0x7c00
 	mov	ax, 0x201
@@ -28,7 +57,15 @@ go:	mov	si, 0x7be
 	int	0x13
 	pop	si
 	jnc	.ok
+	push	si
+	xor	ah, ah
+	int	0x13
+	pop	si
+	dec	bp
+	jne	.again
 	int	0x18
-.ok:	mov	bp, si
+.ok:	cmp	word [0x7dfe], 0xaa55
+	jne	$
+	mov	bp, si
 	jmp	0:0x7c00
 	times	446-($-$$) db 0

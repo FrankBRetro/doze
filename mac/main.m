@@ -16,7 +16,7 @@
 
 /* ---- settings: a small text file. It is read before there is anything of Cocoa: the cores are made with fork() ---- */
 static char image[1024], folder[1024];
-static int memory = 64, processors = 4;
+static int memory = 64, processors = 4, card;
 static const char *settings_file(void)
 {
     static char b[1100];
@@ -55,6 +55,10 @@ static void load_settings(void)
         {
             processors = atoi(v);
         }
+        else if (!strcmp(l, "card"))
+        {
+            card = atoi(v);
+        }
     }
     if (f)
     {
@@ -66,7 +70,7 @@ static void save_settings(void)
     FILE *f = fopen(settings_file(), "w");
     if (f)
     {
-        fprintf(f, "image=%s\nfolder=%s\nmemory=%d\ncores=%d\n", image, folder, memory, processors);
+        fprintf(f, "image=%s\nfolder=%s\nmemory=%d\ncores=%d\ncard=%d\n", image, folder, memory, processors, card);
         fclose(f);
     }
 }
@@ -429,6 +433,7 @@ static void speaker(void)
 - (void)applicationDidFinishLaunching:(NSNotification *)n
 {
     (void)n;
+    pcrun_card(card);
     while (!there(image) || !pcrun_start(image, folder))
     {
         if (![self chooseImage])
@@ -561,6 +566,11 @@ static void speaker(void)
     processors = (int)m.tag;
     [self again];
 }
+- (void)card:(NSMenuItem *)m
+{
+    card = (int)m.tag;
+    [self again];
+}
 - (void)memory:(NSMenuItem *)m
 {
     memory = (int)m.tag;
@@ -575,6 +585,10 @@ static void speaker(void)
     if (m.action == @selector(cores:))
     {
         m.state = m.tag == processors ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    if (m.action == @selector(card:))
+    {
+        m.state = m.tag == card ? NSControlStateValueOn : NSControlStateValueOff;
     }
     if (m.action == @selector(memory:))
     {
@@ -622,10 +636,14 @@ static void menus(void)
         item(m, [NSString stringWithFormat:i == 1 ? @"%d Processor" : @"%d Processors", i], @selector(cores:), @"", i);
     }
     [m addItem:NSMenuItem.separatorItem];
-    for (i = 16; i <= 256; i *= 2)
+    for (i = 16; i <= 512; i *= 2)
     {
         item(m, [NSString stringWithFormat:@"%d MB of Memory", i], @selector(memory:), @"", i);
     }
+    [m addItem:NSMenuItem.separatorItem];
+    item(m, @"Sound Blaster 16", @selector(card:), @"", 0);
+    item(m, @"AC'97 Sound", @selector(card:), @"", 1);
+    item(m, @"HD Audio", @selector(card:), @"", 2);
     m = menu(bar, @"View");
     item(m, @"Actual Size", @selector(size:), @"1", 2);
     item(m, @"One and a Half", @selector(size:), @"", 3);

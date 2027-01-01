@@ -2,6 +2,9 @@
    The interrupts of the BIOS lead to F000, where 0F FF n, an instruction that no 286 has, calls pc_trap.
    Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE */
 #include "doze.h"
+#ifdef HOST
+#include <stdlib.h>
+#endif
 #include "pm.h"
 #include "sys.h"
 #include "cores.h"
@@ -344,6 +347,23 @@ static void int74(void)
     else { wrw(MCALL, 0xf04); wrw(MCALL + 2, 0xf000); mev = 0; }
 }
 
+/* INT 15, AH=C2: a mouse at the PS/2 socket, for those who bring no driver of their own. The packets come with interrupt 12: ps2_isr, at F000:0400,
+   puts three bytes together and calls who wants them with four words on the stack. What it needs is at 40:F0 */
+static u8 no33;                                 /* for tests: no driver behind INT 33, as on a real PC */
+static const u8 ps2_isr[] = { 0x50, 0x53, 0x1e, 0xb8, 0x40, 0x00, 0x8e, 0xd8, 0xe4, 0x60, 0x80, 0x3e, 0xfa, 0x00, 0x00, 0x74, 0x30, 0x8b, 0x1e, 0xf0, 0x00, 0x88, 0x87, 0xf2, 0x00, 0x43, 0x80, 0xfb, 0x03, 0x72, 0x1e, 0x31, 0xdb, 0x89, 0x1e, 0xf0, 0x00, 0x30, 0xe4, 0xa0, 0xf2, 0x00, 0x50, 0xa0, 0xf3, 0x00, 0x50, 0xa0, 0xf4, 0x00, 0x50, 0x53, 0xff, 0x1e, 0xf6, 0x00, 0x83, 0xc4, 0x08, 0xeb, 0x04, 0x89, 0x1e, 0xf0, 0x00, 0xb0, 0x20, 0xe6, 0xa0, 0xe6, 0x20, 0x1f, 0x5b, 0x58, 0xcf };
+static void int15c2(void)
+{
+    int k = rBX >> 8, e = 0;
+    switch (rAL)
+    {
+    case 0: ram[BDA + 0xfa] = (u8)(k & 1); wrw(BDA + 0xf0, 0); hw_aux(k & 1); break;
+    case 1: rBX = 0x00aa; ram[BDA + 0xfa] = 0; hw_aux(0); break; case 2: case 3: break; case 4: rBX &= 255; break;
+    case 5: e = k == 3 ? 0 : 2; ram[BDA + 0xfa] = 0; break; case 6: if (k == 0) { rBX = ram[BDA + 0xfa] << 5; rCX = 2; rDX = 100; } break;
+    case 7: wrw(BDA + 0xf6, rBX); wrw(BDA + 0xf8, sES); wrw(0x74 * 4, 0x400); wrw(0x74 * 4 + 2, 0xf000); break;
+    default: e = 1;
+    }
+    ah(e); give(F_C, e != 0);
+}
 static void int15(void)
 {
     u32 a, b, n;
@@ -353,6 +373,7 @@ static void int15(void)
     case 0xe8:
         if (!full386 || rAL != 1) { ah(0x86); give(F_C, 1); break; }
         b = (ramsize - vesa_frame - 0x100000UL) >> 10; rAX = rCX = b > 15360 ? 15360 : b; rBX = rDX = b > 15360 ? (b - 15360) >> 6 : 0; give(F_C, 0); break;
+    case 0xc2: if (full386) { int15c2(); break; } ah(0x86); give(F_C, 1); break;
     case 0xc0: sES = 0xf000; rBX = 0xe6f5; ah(0); give(F_C, 0); break;
     case 0x24: if (rAL < 2) a20 = (u8)rAL; if (rAL == 2) al(a20); if (rAL == 3) rBX = 3; ah(0); give(F_C, 0); break;
     case 0x86: idles += 10; give(F_C, 0); break;
@@ -470,6 +491,10 @@ void pc_boot(void)
     {
         u32 a = 0xf0000L + has[i] * 8; ram[a] = 0x0f; ram[a + 1] = 0xff; ram[a + 2] = has[i]; ram[a + 3] = 0xcf; wrw((u32)has[i] * 4, has[i] * 8); wrw((u32)has[i] * 4 + 2, 0xf000);
     }
+#ifdef HOST
+    no33 = getenv("NO33") != 0;
+#endif
+    if (no33) wrw(0x33 * 4, 0xff53);
     code(0xf0300L, s8, 9); wrw(0x20, 0x300); wrw(0x22, 0xf000); code(0xf0310L, s9, 7); wrw(0x24, 0x310); wrw(0x26, 0xf000);
     code(0xf0320L, s74, 18); wrw(0x74 * 4, 0x320); wrw(0x74 * 4 + 2, 0xf000); wrw(MCALL, 0xf04); wrw(MCALL + 2, 0xf000);
     ram[0xf0338L] = 0x0f; ram[0xf0339L] = 0xff; ram[0xf033aL] = 0xf8; ram[0xf033bL] = 0xcf;
@@ -482,6 +507,7 @@ void pc_boot(void)
     {
         static const u8 f8[] = { 0x0f, 0xff, 0x08, 0xcd, 0x1c, 0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf }, f9[] = { 0x50, 0xe4, 0x60, 0x0f, 0xff, 0x0b, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf };
         static const u8 f74[] = { 0x60, 0x1e, 0x06, 0x0f, 0xff, 0x74, 0x2e, 0xff, 0x1e, 0x00, 0x0f, 0x07, 0x1f, 0xb0, 0x20, 0xe6, 0xa0, 0xe6, 0x20, 0x61, 0xcf }, fs[] = { 0x50, 0xb0, 0x20, 0xe6, 0xa0, 0xe6, 0x20, 0x58, 0xcf }, fm[] = { 0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf };
+        code(0xf0400L, ps2_isr, sizeof ps2_isr);
         code(0xf0300L, f8, 12); code(0xf0310L, f9, 12); code(0xf0320L, f74, 21); code(0xf0338L, fs, 9); code(0xf0348L, fm, 7);
         for (i = 10; i < 16; i++) wrw((u32)i * 4, 0x348);
         memset(ram + 0xc0000UL, 0xff, 0x30000UL); hw_reset(); sys_reset();

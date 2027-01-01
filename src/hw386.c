@@ -20,14 +20,14 @@ u32 hw_now(void)                /* for a program that looks: it is never the sam
     seen = t; return t;
 }
 static void poll(void);
-void hw_ran(int n) { ran += (u32)n; poll(); snd_time(); }
+void hw_ran(int n) { ran += (u32)n; poll(); if (snd_kind) pcis_time(); else snd_time(); }
 void hw_time(u32 u)
 {
     /* a PC that is slower than 1 MIPS gets a slower clock too: an operating system would do nothing else than count its ticks */
     if (!halted && ran < 1000000UL && u > ran + (ran >> 2)) u = ran + (ran >> 2);
     if (!u) return;
     now += u; if ((s32)(seen - now) > 0) seen = now; if (ran > 100) { last_u = u; last_n = ran; }
-    ran = 0; poll(); snd_time();
+    ran = 0; poll(); if (snd_kind) pcis_time(); else snd_time();
 }
 
 /* ---- the interrupt controllers ---- */
@@ -126,6 +126,7 @@ static void pump(void)          /* the next byte into the buffer */
     if (oaux ? cbyte & 2 : cbyte & 1) hw_raise(oaux ? 12 : 1);
 }
 void hw_key(int scan, int ascii) { if (((qh - qt) & 127) < 100) give8042((scan & 255) | (ascii & 127) << 9); pump(); }
+void hw_aux(int on) { aux_on = (u8)on; if (on) { cbyte |= 2; cbyte &= ~0x20; } }     /* the BIOS does it */
 int hw_mouse(int dx, int dy, int b)             /* 1: a driver of its own has the mouse */
 {
     if (!aux_on) return 0;
@@ -242,7 +243,7 @@ static int cmos_in(void)
 void hw_reset(void)
 {
     int i; u32 k = (ramsize - vesa_frame - 0x100000UL) >> 10, h; u16 sum = 0;
-    snd_reset(); memset(pic, 0, sizeof pic); pic[0].base = 8; pic[1].base = 0x70; pic[0].imr = 0; pic[1].imr = 0;
+    snd_reset(); pcis_reset(); memset(pic, 0, sizeof pic); pic[0].base = 8; pic[1].base = 0x70; pic[0].imr = 0; pic[1].imr = 0;
     hw_poke = 1; memset(pit, 0, sizeof pit); pit[0].n = 65536UL; pit[0].mode = 3; pit[0].rw = 3; pit[1].n = 18; pit[1].mode = 2; pit[1].rw = 1; pit[2].n = 65536UL; pit[2].mode = 3; pit[2].rw = 3; pit[0].start = hw_now();
     qh = qt = ofull = want8042 = kwant = mwant = aux_on = 0; cbyte = 0x47; aux_rate = 100; aux_res = 2; memset(&ide, 0, sizeof ide); ide.status = 0x50; ide.sec = ide.count = 1;
     if (cm[13] == 0) memset(cm, 0, sizeof cm);
@@ -265,7 +266,8 @@ int hw_in(int p)
     case 0x1f1: return ide.err; case 0x1f2: return ide.count; case 0x1f3: return ide.sec; case 0x1f4: return ide.cl; case 0x1f5: return ide.ch; case 0x1f6: return ide.dh | 0xa0;
     case 0x1f7: lower(14); return dsk_size(ide_d()) ? ide.status : 0; case 0x3f6: return dsk_size(ide_d()) ? ide.status : 0;
     }
-    k = dma_in(p); return k >= 0 ? k : snd_in(p);
+    k = pcis_in(p); if (k >= 0) return k;
+    k = dma_in(p); return k >= 0 ? k : snd_kind ? -1 : snd_in(p);
 }
 int hw_out(int p, int v)
 {
@@ -277,7 +279,7 @@ int hw_out(int p, int v)
     case 0x1f1: ide.feat = (u8)v; return 1; case 0x1f2: ide.count = (u8)v; return 1; case 0x1f3: ide.sec = (u8)v; return 1; case 0x1f4: ide.cl = (u8)v; return 1; case 0x1f5: ide.ch = (u8)v; return 1; case 0x1f6: ide.dh = (u8)v; return 1;
     case 0x1f7: lower(14); ide_cmd(v); return 1; case 0x3f6: if (ide.ctl & 4 && !(v & 4)) { ide.status = 0x50; ide.err = 1; ide.count = ide.sec = 1; ide.cl = ide.ch = ide.dh = 0; ide.wr = 0; ide.len = 0; } ide.ctl = (u8)v; return 1;
     }
-    return dma_out(p, v) || snd_out(p, v);
+    return pcis_out(p, v) || dma_out(p, v) || (!snd_kind && snd_out(p, v));
 }
 u32 sys_in(int p, int z)
 {
