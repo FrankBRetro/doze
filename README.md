@@ -78,6 +78,10 @@ SpriNTtoMac puts on a processor of the Mac. They are as on a real PC: Intel's an
 APICs; there is no I/O APIC and no timer in them. `LOCK` and `XCHG` are one step for all. An ordinary write may be seen later by others than on a real PC, unless one of those follows:
 that is enough for SpriNTtoDOS, and not promised for other systems. `tests/cores.asm` is CORES.COM, which lets all of them count together, in Doze or on a real PC with plain DOS.
 
+**Sound on the PCI bus.** Instead of the Sound Blaster the whole machine can have AC'97 (`card=1` in `DOZE.INF`) or High Definition Audio (`card=2`), for systems that have drivers of those. In the Mac's own version they are in the menu PC.
+
+**A USB key.** `tools/mkdisk.py` with the option `usb` makes an image that a real PC with a BIOS can start from, as well as Doze.
+
 **On a Mac itself.** `mac/` is the same PC as an app for macOS (Arm or Intel), for tests and for making USB keys: double click `mac/Doze.command`, or `sh mac/build.sh run`. It needs Xcode's command line tools, nothing else. It has up to 4 processors, sound, the mouse without catching it, a folder of the Mac as drive D:, and File > Write Image for a USB Key. `mac/stub.c` runs its machine part without a window on any Unix.
 
 ## The PC
