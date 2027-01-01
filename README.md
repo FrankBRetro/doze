@@ -43,7 +43,7 @@ The settings are in `DOZE.INF`.
 
 ### 386 and DPMI
 
-Needs a 68020 or better and 8 MB or more of free memory: Doze takes 16 MB for the PC, or half of it, and so on, if there is less (`extended=` in `DOZE.INF`, in MB, 1 to 64), and some 2 MB for itself. Otherwise the PC has a 286, and Doze takes about 2 MB in all. `cpu=286` in `DOZE.INF` asks for that.
+Needs a 68020 or better and 8 MB or more of free memory: Doze takes 16 MB for the PC, or half of it, and so on, if there is less (`extended=` in `DOZE.INF`, in MB, 1 to 128), and some 2 MB for itself. Otherwise the PC has a 286, and Doze takes about 2 MB in all. `cpu=286` in `DOZE.INF` asks for that.
 
 A DPMI host (version 0.9) is part of the PC: INT 2F with AX=1687 finds it, and programs do not need `CWSDPMI.EXE`. Protected mode has selectors with a beginning, but no limits, no paging and no protection: a program with a wild pointer can do harm to Doze.
 There is no XMS and no EMS. The 387 counts with 64 bits instead of 80, and is interpreted: slow.
@@ -55,7 +55,7 @@ Around it are the chips that such systems program themselves: two interrupt cont
 
 Doze's own DPMI host is off here: DOS programs that want DPMI need `CWSDPMI.EXE` or another host. HIMEM and EMM386 kinds of programs can be loaded.
 **It is slow:** real mode is still compiled, but all protected and virtual 8086 code is interpreted, some 150 times slower than compiled code. A PC slower than 1 MIPS also gets a slower clock, or it would do nothing else than count its ticks.
-There is no graphics card but a plain VGA, no floppy controller (floppies work through the BIOS only), no sound card, no CD and no network.
+There is no graphics card but a plain VGA, no floppy controller (floppies work through the BIOS only), no CD and no network.
 
 ### Screens
 
@@ -75,7 +75,7 @@ Started from the AUTO folder or without an AES, Doze goes to full screen at once
 ## The PC
 
 8086, 186 and 286 instructions in real mode, those of the 386 with 32 bits, too; protected mode through DPMI only, for programs with 16 or 32 bits. 640 KB, 64 KB more at FFFF:0010, extended memory through DPMI. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours. A VESA BIOS (VBE 1.2) with 256 colours in 640 x 400, 640 x 480, 800 x 600 and 1024 x 768, in banks of 64K; those with more than 640 dots in a line in the window only. FreeGEM's drivers for it work (`SDW649.VGA` for 640 x 480): put one into `C:\GEMAPPS\GEMSYS` in place of `SDPSC9.VGA`.
-Hard disk C:, floppies A: and B:, mouse (INT 33), clock, speaker (as a tone of the sound chip). The BIOS is part of Doze; no ROM is needed.
+Hard disk C:, floppies A: and B:, mouse (INT 33), clock, speaker (as a tone of the sound chip), a Sound Blaster 16 at 220 with interrupt 5 and DMA 1 and 5. What the Sound Blaster plays goes to SpriNTtoMac's `U:\DEV\AUDIO`; without that it plays in silence. It has no FM music, no MIDI and no recording. Programs that want `BLASTER`: `SET BLASTER=A220 I5 D1 H5 T6`. The BIOS is part of Doze; no ROM is needed.
 
 ## Speed
 

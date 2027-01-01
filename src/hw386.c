@@ -16,14 +16,14 @@ u32 hw_now(void)                /* between two calls of hw_time, instructions ar
     seen = t; return t;
 }
 static void poll(void);
-void hw_ran(int n) { ran += (u32)n; poll(); }
+void hw_ran(int n) { ran += (u32)n; poll(); snd_time(); }
 void hw_time(u32 u)
 {
     /* a PC that is slower than 1 MIPS gets a slower clock too: an operating system would do nothing else than count its ticks */
     if (!halted && ran < 1000000UL && u > ran + (ran >> 2)) u = ran + (ran >> 2);
     if (!u) return;
     now += u; if ((s32)(seen - now) > 0) seen = now; if (ran > 100) { last_u = u; last_n = ran; }
-    ran = 0; poll();
+    ran = 0; poll(); snd_time();
 }
 
 /* ---- the interrupt controllers ---- */
@@ -220,7 +220,7 @@ static void ide_data_out(u32 v, int z)
 }
 
 /* ---- the clock's memory, DMA ---- */
-static u8 creg, cm[128], dma[64], page[16];
+static u8 creg, cm[128];
 static int bcd(int v) { return v / 10 << 4 | v % 10; }
 static int cmos_in(void)
 {
@@ -238,7 +238,7 @@ static int cmos_in(void)
 void hw_reset(void)
 {
     int i; u32 k = (ramsize - 0x100000UL) >> 10, h; u16 sum = 0;
-    memset(pic, 0, sizeof pic); pic[0].base = 8; pic[1].base = 0x70; pic[0].imr = 0; pic[1].imr = 0;
+    snd_reset(); memset(pic, 0, sizeof pic); pic[0].base = 8; pic[1].base = 0x70; pic[0].imr = 0; pic[1].imr = 0;
     hw_poke = 1; memset(pit, 0, sizeof pit); pit[0].n = 65536UL; pit[0].mode = 3; pit[0].rw = 3; pit[1].n = 18; pit[1].mode = 2; pit[1].rw = 1; pit[2].n = 65536UL; pit[2].mode = 3; pit[2].rw = 3; pit[0].start = hw_now();
     qh = qt = ofull = want8042 = kwant = mwant = aux_on = 0; cbyte = 0x47; aux_rate = 100; aux_res = 2; memset(&ide, 0, sizeof ide); ide.status = 0x50; ide.sec = ide.count = 1;
     if (cm[13] == 0) memset(cm, 0, sizeof cm);
@@ -261,9 +261,7 @@ int hw_in(int p)
     case 0x1f1: return ide.err; case 0x1f2: return ide.count; case 0x1f3: return ide.sec; case 0x1f4: return ide.cl; case 0x1f5: return ide.ch; case 0x1f6: return ide.dh | 0xa0;
     case 0x1f7: lower(14); return dsk_size(ide_d()) ? ide.status : 0; case 0x3f6: return dsk_size(ide_d()) ? ide.status : 0;
     }
-    if (p < 0x10 || (p >= 0xc0 && p < 0xe0)) return p == 8 || p == 0xd0 ? 0 : dma[p < 0x10 ? p : 32 + (p & 31)];
-    if (p >= 0x80 && p < 0x90) return page[p & 15];
-    return -1;
+    k = dma_in(p); return k >= 0 ? k : snd_in(p);
 }
 int hw_out(int p, int v)
 {
@@ -275,9 +273,7 @@ int hw_out(int p, int v)
     case 0x1f1: ide.feat = (u8)v; return 1; case 0x1f2: ide.count = (u8)v; return 1; case 0x1f3: ide.sec = (u8)v; return 1; case 0x1f4: ide.cl = (u8)v; return 1; case 0x1f5: ide.ch = (u8)v; return 1; case 0x1f6: ide.dh = (u8)v; return 1;
     case 0x1f7: lower(14); ide_cmd(v); return 1; case 0x3f6: if (ide.ctl & 4 && !(v & 4)) { ide.status = 0x50; ide.err = 1; ide.count = ide.sec = 1; ide.cl = ide.ch = ide.dh = 0; ide.wr = 0; ide.len = 0; } ide.ctl = (u8)v; return 1;
     }
-    if (p < 0x10 || (p >= 0xc0 && p < 0xe0)) { dma[p < 0x10 ? p : 32 + (p & 31)] = (u8)v; return 1; }
-    if (p >= 0x80 && p < 0x90) { page[p & 15] = (u8)v; return 1; }
-    return 0;
+    return dma_out(p, v) || snd_out(p, v);
 }
 u32 sys_in(int p, int z)
 {

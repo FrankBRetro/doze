@@ -57,15 +57,20 @@ int pc_int(void)
     if (w & 1) { irqs &= ~1; busy_irq |= 1; return 8; }
     if (busy_irq & 1) return -1;
     if (w & 2) { irqs &= ~2; busy_irq |= 2; return 9; }
-    if (busy_irq & 2) return -1;
-    irqs &= ~16; busy_irq |= 16; return 0x74;
+    if (busy_irq & 2 || !(w & 48)) return -1;
+    if (w & 16) { irqs &= ~16; busy_irq |= 16; return 0x74; }
+    irqs &= ~32; busy_irq |= 32; return 13;
 }
 int pc_ready(void)
 {
     int w; if (full386) return hw_ready();
     w = irqs & ~busy_irq & ~mask_irq;
-    return (w & 1) || (w & 2 && !(busy_irq & 1)) || (w & 16 && !(busy_irq & 3));
+    return (w & 1) || (w & 2 && !(busy_irq & 1)) || (w & 48 && !(busy_irq & 3));
 }
+/* the Sound Blaster's clock and interrupt */
+u32 snd_clock;
+u32 snd_now(void) { return full386 ? hw_now() : snd_clock; }
+void snd_irq(int line) { if (full386) hw_raise(line); else if (line == 5) irqs |= 32; }
 static void eoi(void)
 {
     if (busy_irq & 1) busy_irq &= ~1; else if (busy_irq & 2) busy_irq &= ~2; else busy_irq = 0;
@@ -363,6 +368,7 @@ int pc_in(int p)
     int v, t[6];
     if (p >= 0x3b0 && p < 0x3e0) return vga_in(p);
     if (full386) { v = hw_in(p); return v >= 0 ? v : p == 0x201 ? 0xf0 : p == 0x379 ? 0xdf : 0xff; }
+    if ((v = dma_in(p)) >= 0 || (v = snd_in(p)) >= 0) return v;
     switch (p)
     {
     case 0x20: return 0; case 0x21: return mask_irq;
@@ -384,9 +390,10 @@ void pc_out(int p, int v)
 {
     if (p >= 0x3b0 && p < 0x3e0) { vga_out(p, v); return; }
     if (full386 && hw_out(p, v)) return;
+    if (!full386 && (dma_out(p, v) || snd_out(p, v))) return;
     switch (p)
     {
-    case 0x20: if (v & 0x20) eoi(); break; case 0x21: mask_irq = (u8)(v & 3); break;
+    case 0x20: if (v & 0x20) eoi(); break; case 0x21: mask_irq = (u8)(v & 0x23); break;
     case 0x42: if (pit_flop) pit_two = (u16)((pit_two & 255) | v << 8); else pit_two = (u16)((pit_two & 0xff00) | v); pit_flop ^= 1; break;
     case 0x43: if ((v & 0xc0) == 0x80) pit_flop = 0; pit_mode = (u8)v; pit_flip = 0; if (!(v & 0xf0)) pit_latch = (u16)pit_now(); break;
     case 0x61: port61 = (u8)v; break; case 0x70: cmos_reg = v & 63; break; case 0x71: cmos[cmos_reg] = (u8)v; break; case 0x92: a20 = v >> 1 & 1; break;
@@ -448,7 +455,7 @@ void pc_boot(void)
     int i;
     memset(ram, 0, 0xa0000L); memset(ram + 0xa0000L, 0, 0x50000L); memset(ram + 0xf0000L, 0xf4, 0x10000L);
     if (full386 && pm) { sys_again = 1; pm = 0; }
-    irqs = busy_irq = mask_irq = 0; kh = kt = 0; halted = 0; e0 = 0;
+    snd_reset(); irqs = busy_irq = mask_irq = 0; kh = kt = 0; halted = 0; e0 = 0;
     for (i = 0; i < 256; i++) { wrw((u32)i * 4, i < 0x60 ? 0xff53 : 0); wrw((u32)i * 4 + 2, i < 0x60 ? 0xf000 : 0); }
     ram[0xfff53L] = 0xcf; ram[0xf0f04L] = 0xcb;
     for (i = 0; has[i]; i++)

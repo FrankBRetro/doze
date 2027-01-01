@@ -6,6 +6,7 @@
 #include "sys.h"
 #include "app.h"
 #include <tos.h>
+#include <mintbind.h>
 #include <gem.h>
 #include <stdio.h>
 #include <string.h>
@@ -123,6 +124,27 @@ static void speaker(void)
     d = d * 107 / 1021; if (d > 4095 || (d && d < 8)) d = d > 4095 ? 4095 : 0; tone((int)d);        /* 1193182 Hz / divider = 125000 Hz / period */
 }
 
+/* ---- the Sound Blaster: to SpriNTtoMac's U:\DEV\AUDIO, which mixes it with what others play. Without that it is silent ---- */
+static short card_buf[1024][2]; static int card_n; static long card_to = -1, card_hz;
+static void card_flush(void)
+{
+    if (card_to > 0 && card_n) Fwrite((int)card_to, (long)card_n * 4, card_buf);
+    card_n = 0;
+}
+static void card(const short *b, int n, long hz)
+{
+    if (!opt_sound) return;
+    if (card_to == -1)
+    {
+        long k = 6144; card_to = Fopen("U:\\DEV\\AUDIO", 0x101); card_hz = 0;      /* it does not wait */
+        if (card_to > 0) Fcntl((int)card_to, (long)&k, 0x4106); else card_to = -2;      /* AUDIO_LENGTH: so many frames may wait */
+    }
+    if (card_to < 0) return;
+    if (hz != card_hz) { long r = hz; card_flush(); Fcntl((int)card_to, (long)&r, 0x4101); card_hz = hz; }      /* AUDIO_RATE */
+    while (n) { int k = 1024 - card_n < n ? 1024 - card_n : n; memcpy(card_buf[card_n], b, k * 4L); card_n += k; b += 2 * k; n -= k; if (card_n == 1024) card_flush(); }
+}
+static void card_off(void) { if (card_to > 0) Fclose((int)card_to); card_to = -1; card_n = 0; }
+
 /* ---- the PC, for about 20 ms. Returns how many ticks of 5 ms it may rest ---- */
 int run_a_bit(void)
 {
@@ -132,6 +154,7 @@ int run_a_bit(void)
         keys_flush(); pace_start(); dt = 0;
     }
     last_t = t; tick_acc += dt * 91;    /* 18.2 a second of 200 */
+    snd_clock += (u32)dt * 5966UL; snd_put = card;
     if (full386 && dt > 0) hw_time((u32)dt * 5966UL);            /* 1193182 Hz: an operating system may want more than 18.2 */
     if (tick_acc >= 1000) { tick_acc -= 1000; pc_tick(); if (tick_acc > 5000) tick_acc = 5000; }
     keys_take(); idles = 0; quiet = bored > 8 && t - busy_t > 60;
@@ -142,7 +165,7 @@ int run_a_bit(void)
         if (t - a > 1 && chunk > 200) chunk >>= 1; else if (t == a && chunk < 15000) chunk += chunk >> 1;
     }
     while (t - t0 < 4);
-    speaker(); if (quit_pc) quit = 1;
+    if (!full386) snd_time(); card_flush(); speaker(); if (quit_pc) quit = 1;
     sp_n += n; if (t - sp_t >= 400) { speed = (int)(sp_n / ((t - sp_t) * 5)); sp_n = 0; sp_t = t; }
     /* asking for a key or for the mouse again and again is all it does, and nothing happens: let others work */
     if (halted || idles * 1500 > n) { if (bored < 100) bored++; } else bored = 0;
@@ -454,7 +477,7 @@ static int load_inf(void)
     {
         char *v = strchr(s, '='); int k; if (!v) continue; *v++ = 0; k = atoi(v); if (strlen(v) > 150) continue;
         if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "d")) strcpy(share, v); else if (!strcmp(s, "path")) strcpy(fpath, v);
-        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "rest")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
+        else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 128 ? 128 : k; else if (!strcmp(s, "rest")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
     }
     return 1;
 }
@@ -573,7 +596,7 @@ static void command(int id)
     case M_FULL: full(); break;
     case M_PAUSE: opt_pause ^= 1; behind = 0; save_inf(); break;
     case M_SLEEP: sound_off(); keys_flush(); asleep ^= 1; break;
-    case M_SOUND: sound_off(); opt_sound ^= 1; break;
+    case M_SOUND: sound_off(); card_off(); opt_sound ^= 1; break;
     case M_COLOUR: opt_mine ^= 1; palette(0); pens(); vdirty = 1; break;
     case M_386: case M_SYS:
         if (!can386 && !opt_386) { opt_386 = 1; opt_sys = id == M_SYS; say("The 386 is there when|Doze is started again."); break; }
@@ -747,7 +770,7 @@ int main(int argc, char **argv)
     Psignal(15, killed); Supexec(hook_on); kbd_on = 1; marks(); graf_mouse(ARROW, 0);
     if (opt_full) full();
     loop();
-    save_inf(); keys_flush(); Supexec(hook_off); sound_off();
+    save_inf(); keys_flush(); Supexec(hook_off); sound_off(); card_off();
 out:
     pointer(0); if (win) { wind_close(win); wind_delete(win); }
     palette(0); disk_out(0); disk_out(1); disk_out(2); if (menu_on) menu_bar(menu, 0); v_clsvwk(vdi); appl_exit();

@@ -16,8 +16,12 @@ u32 sys_in(int port, int z); void sys_out(int port, u32 v, int z);      /* z: 0 
 extern u8 port61, a20, hw_ascii;        /* hw_ascii: the character that came with the last scan code, or 0 */
 void hw_reset(void); int hw_shutdown(void);
 void hw_time(u32 units);        /* so much time has gone by, in units of 1193182 Hz */
+u32 hw_now(void);
 void hw_ran(int n);             /* so many instructions */
 int hw_int(void); int hw_ready(void); void hw_raise(int line);
+/* sound.c: the Sound Blaster, and the DMA controllers */
+int dma_in(int port); int dma_out(int port, int v); int snd_in(int port); int snd_out(int port, int v); void snd_reset(void);
+void snd_time(void); u32 snd_now(void); void snd_irq(int line); extern u32 snd_clock; extern void (*snd_put)(const short *frames, int n, long rate);
 int hw_in(int port); int hw_out(int port, int v);       /* -1 and 0: the port is not one of these */
 void hw_key(int scan, int ascii); int hw_mouse(int dx, int dy, int buttons); long hw_speaker(void);
 
