@@ -8,11 +8,15 @@
 
 /* ---- time, in units of 1193182 Hz ---- */
 static u32 now, ran, last_u = 65536UL, last_n = 20000, seen;
-u32 hw_now(void)                /* between two calls of hw_time, instructions are the clock */
+static u32 time_is(void)         /* between two calls of hw_time, instructions are the clock */
 {
     u32 t = last_n ? ran >= last_n ? last_u - 1 : last_u > 65535UL ? ran * (last_u >> 8) / last_n << 8 : ran * last_u / last_n : 0;
     if (t >= last_u) t = last_u - 1;
-    t += now; if ((s32)(t - seen) <= 0) t = seen + 1;
+    return t + now;
+}
+u32 hw_now(void)                /* for a program that looks: it is never the same twice */
+{
+    u32 t = time_is(); if ((s32)(t - seen) <= 0) t = seen + 1;
     seen = t; return t;
 }
 static void poll(void);
@@ -84,7 +88,7 @@ static int pit_line(int c)      /* its output */
 static void poll(void)
 {
     u32 e, k, n = pit[0].n; if (!n) return;
-    e = hw_now() - pit[0].start;
+    e = time_is() - pit[0].start; if ((s32)e < 0) return;       /* somebody has looked often, and was told a later time */
     if (pit[0].mode == 2 || pit[0].mode == 3) { k = e / n; if (k > 64) pit[0].start += (k - 64) * n; if (k && !(pic[0].irr & 1)) { pit[0].start += n; hw_raise(0); } }        /* late ones come one after another */
     else if (e >= n && !pit[0].done) { pit[0].done = 1; hw_raise(0); }
 }
