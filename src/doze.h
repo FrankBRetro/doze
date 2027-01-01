@@ -112,9 +112,10 @@ int vga_rd(u32 a); void vga_wr(u32 a, int v);
 int vga_in(int port); void vga_out(int port, int v);
 void int10(void); void video_reset(void); void video_mode(int m);
 /* ---- vesa.c ---- */
-#define VESA_MODE 0x20          /* vmode from here on: 256 colours, and the picture is not in the PC's memory */
-#define BYTES (vmode == 0x13 || vmode >= VESA_MODE)
-extern u16 vesa_new; extern int (*vesa_room)(int w, int h);
+#define VESA_MODE 0x20          /* vmode from here on */
+#define BYTES (vmode == 0x13 || vesa_bits() == 8)
+#define DEEP (vesa_bits() > 8)
+extern u32 vesa_frame; extern int (*vesa_room)(int w, int h, int bytes); int vesa_bits(void); int vesa_seen(u8 *to, int all);
 void vesa_int(void); int vesa_size(int *w, int *h); const u8 *vesa_line(u32 a, int n, u8 *t); void vesa_pixel(int x, int y, int c);
 void tty(int c);
 void vsize(int *w, int *h, int *planes);        /* what is shown now */

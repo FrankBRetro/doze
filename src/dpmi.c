@@ -60,13 +60,13 @@ static void reload(void) { int i; u16 g; u32 b; for (i = 0; i < 6; i++) if (dpmi
 static u32 freemem(u32 *all)
 {
     u32 a = EXT0, big = 0, sum = 0; int i;
-    for (i = 0; i <= nblk; i++) { u32 e = i < nblk ? blk[i].a : ramsize & ~0xfffUL; if (e > a) { sum += e - a; if (e - a > big) big = e - a; } if (i < nblk) a = blk[i].a + blk[i].n; }
+    for (i = 0; i <= nblk; i++) { u32 e = i < nblk ? blk[i].a : (ramsize - vesa_frame) & ~0xfffUL; if (e > a) { sum += e - a; if (e - a > big) big = e - a; } if (i < nblk) a = blk[i].a + blk[i].n; }
     if (all) *all = sum; return big;
 }
 static u32 getmem(u32 n)        /* 0: there is not enough */
 {
     u32 a = EXT0; int i, k; n = (n + 0xfff) & ~0xfffUL; if (!n || nblk >= NBLK) return 0;
-    for (i = 0; i <= nblk; i++) { u32 e = i < nblk ? blk[i].a : ramsize & ~0xfffUL; if (e > a && e - a >= n) break; if (i < nblk) a = blk[i].a + blk[i].n; }
+    for (i = 0; i <= nblk; i++) { u32 e = i < nblk ? blk[i].a : (ramsize - vesa_frame) & ~0xfffUL; if (e > a && e - a >= n) break; if (i < nblk) a = blk[i].a + blk[i].n; }
     if (i > nblk) return 0;
     for (k = nblk; k > i; k--) blk[k] = blk[k - 1];
     blk[i].a = a; blk[i].n = n; blk[i].own = (u8)level; nblk++; return a;
@@ -291,12 +291,12 @@ static void int31(void)
     case 0x0306: BX_(0xf000); CX_(0x100c); SI_(HCS); if (is32) EDI = 0x250c; else DI_(0x250c); return;
     case 0x0400: AX_(0x005a); BX_(5); CX_((ECX & 0xff00) | 3); DX_(0x0870); return;
     case 0x0500:
-        a = c3.b[0] + PTRREG(EDI); v = freemem(&w); for (i = 0; i < 12; i++) wl(a + 4 * i, 0xffffffffUL); wl(a, v); wl(a + 4, v >> 12); wl(a + 8, v >> 12); wl(a + 12, ramsize >> 12); wl(a + 16, ramsize >> 12); wl(a + 20, w >> 12); wl(a + 24, ramsize >> 12); wl(a + 28, w >> 12); return;
+        a = c3.b[0] + PTRREG(EDI); v = freemem(&w); for (i = 0; i < 12; i++) wl(a + 4 * i, 0xffffffffUL); wl(a, v); wl(a + 4, v >> 12); wl(a + 8, v >> 12); wl(a + 12, (ramsize - vesa_frame) >> 12); wl(a + 16, (ramsize - vesa_frame) >> 12); wl(a + 20, w >> 12); wl(a + 24, (ramsize - vesa_frame) >> 12); wl(a + 28, w >> 12); return;
     case 0x0501: a = getmem((u32)b << 16 | (u32)c); if (!a) { err(0x8013); return; } BX_(a >> 16); CX_(a); SI_(a >> 16); DI_(a); return;
     case 0x0502: i = findmem((ESI & 0xffff) << 16 | (EDI & 0xffff)); if (i < 0) { err(0x8023); return; } freeblk(i); return;
     case 0x0503:
         i = findmem((ESI & 0xffff) << 16 | (EDI & 0xffff)); if (i < 0) { err(0x8023); return; } n = i; v = (((u32)b << 16 | (u32)c) + 0xfff) & ~0xfffUL; if (!v) { err(0x8021); return; }
-        w = i + 1 < nblk ? blk[i + 1].a : ramsize & ~0xfffUL; a = blk[i].a;
+        w = i + 1 < nblk ? blk[i + 1].a : (ramsize - vesa_frame) & ~0xfffUL; a = blk[i].a;
         if (a + v > w) { u32 o = blk[i].n; a = getmem(v); if (!a) { err(0x8013); return; } i = findmem((ESI & 0xffff) << 16 | (EDI & 0xffff)); memcpy(ram + a, ram + blk[i].a, o < v ? o : v); ram_changed(a, o < v ? o : v); freeblk(i); } else blk[i].n = v;
         BX_(a >> 16); CX_(a); SI_(a >> 16); DI_(a); return;
     case 0x0600: case 0x0601: case 0x0602: case 0x0603: case 0x0702: case 0x0703: return;

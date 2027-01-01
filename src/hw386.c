@@ -237,7 +237,7 @@ static int cmos_in(void)
 }
 void hw_reset(void)
 {
-    int i; u32 k = (ramsize - 0x100000UL) >> 10, h; u16 sum = 0;
+    int i; u32 k = (ramsize - vesa_frame - 0x100000UL) >> 10, h; u16 sum = 0;
     snd_reset(); memset(pic, 0, sizeof pic); pic[0].base = 8; pic[1].base = 0x70; pic[0].imr = 0; pic[1].imr = 0;
     hw_poke = 1; memset(pit, 0, sizeof pit); pit[0].n = 65536UL; pit[0].mode = 3; pit[0].rw = 3; pit[1].n = 18; pit[1].mode = 2; pit[1].rw = 1; pit[2].n = 65536UL; pit[2].mode = 3; pit[2].rw = 3; pit[0].start = hw_now();
     qh = qt = ofull = want8042 = kwant = mwant = aux_on = 0; cbyte = 0x47; aux_rate = 100; aux_res = 2; memset(&ide, 0, sizeof ide); ide.status = 0x50; ide.sec = ide.count = 1;

@@ -88,7 +88,7 @@ void vga_out(int p, int v)
 void vsize(int *w, int *h, int *planes)
 {
     static const short t[20][3] = { {320,400,4}, {320,400,4}, {640,400,4}, {640,400,4}, {320,200,2}, {320,200,2}, {640,200,1}, {640,400,4}, {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0}, {320,200,4}, {640,200,4}, {640,350,1}, {640,350,4}, {640,480,1}, {640,480,4}, {320,200,8} };
-    int m; if (vesa_size(w, h)) { *planes = 8; return; }
+    int m; if (vesa_size(w, h)) { *planes = vesa_bits(); return; }
     m = vmode > 19 || !t[vmode][0] ? 3 : vmode; *w = t[m][0]; *h = t[m][1]; *planes = t[m][2];
 }
 
@@ -149,15 +149,15 @@ static void colours(void)
     int i, k;
     for (i = 0; i < 64; i++) { dac[i][0] = (u8)((i >> 2 & 1) * 42 + (i >> 5 & 1) * 21); dac[i][1] = (u8)((i >> 1 & 1) * 42 + (i >> 4 & 1) * 21); dac[i][2] = (u8)((i & 1) * 42 + (i >> 3 & 1) * 21); }
     for (i = 0; i < 16; i++) vga_pal[i] = attr[i] = (u8)(i < 8 ? (i == 6 ? 0x14 : i) : 0x38 + i - 8);
-    if (BYTES) for (i = 0; i < 256; i++) for (k = 0; k < 3; k++) dac[i][k] = i < 16 ? ega16[i][k] : i < 32 ? (u8)((i - 16) * 4) : (u8)((k == 0 ? (i - 32) / 36 % 6 : k == 1 ? (i - 32) / 6 % 6 : (i - 32) % 6) * 12);
+    if (BYTES || DEEP) for (i = 0; i < 256; i++) for (k = 0; k < 3; k++) dac[i][k] = i < 16 ? ega16[i][k] : i < 32 ? (u8)((i - 16) * 4) : (u8)((k == 0 ? (i - 32) / 36 % 6 : k == 1 ? (i - 32) / 6 % 6 : (i - 32) % 6) * 12);
     if (vmode == 4 || vmode == 5 || vmode == 6 || vmode == 13 || vmode == 14) for (i = 0; i < 16; i++) vga_pal[i] = attr[i] = (u8)(i < 8 ? (i == 6 ? 0x14 : i) : 0x38 + i - 8);
     if (vmode == 0x11 || vmode == 6) { for (i = 1; i < 16; i++) vga_pal[i] = attr[i] = 0x3f; vga_pal[0] = attr[0] = 0; }
 }
 static void set_mode(int m)
 {
-    int keep = m & 128, i, v = m < VESA_MODE || m > VESA_MODE + 3 ? 0 : m, w = 0, h = 0; m &= 127;
+    int keep = m & 128, i, v = m < VESA_MODE || m >= 0x80 ? 0 : m, w = 0, h = 0; m &= 127;
     if (v) keep = 1; else if (m > 0x13 || (m > 7 && m < 13)) return;
-    vmode = (u8)m; if (v) vesa_size(&w, &h); vplanar = m == 13 || m == 14 || m == 15 || m == 16 || m == 18; vstart = 0; vdirty = 1;
+    vmode = (u8)m; if (v) vesa_size(&w, &h); vplanar = m == 13 || m == 14 || m == 15 || m == 16 || m == 18 || (v && vesa_bits() == 4); vstart = 0; vdirty = 1;
     for (i = 0; i < 16; i++) gc[i] = 0; gc[8] = 255; gc[7] = 15; seq[2] = 15; crtc[12] = crtc[13] = 0; seq[4] = 6; gc[6] = 5; regs();
     M(BDA + 0x49) = (u8)m; M(BDA + 0x4a) = m == 0 || m == 1 || m == 4 || m == 5 || m == 13 || m == 19 ? 40 : 80; M(BDA + 0x4b) = 0; wrw(BDA + 0x4c, m < 2 ? 2048 : m < 4 || m == 7 ? 4096 : 0x4000); wrw(BDA + 0x4e, 0); wrw(BDA + 0x60, 0x0607);
     for (i = 0; i < 16; i++) M(BDA + 0x50 + i) = 0;

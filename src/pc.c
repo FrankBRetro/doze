@@ -345,10 +345,10 @@ static void int15(void)
     u32 a, b, n;
     switch (rAH)
     {
-    case 0x88: rAX = 0; if (full386) { b = (ramsize - 0x100000UL) >> 10; rAX = b > 0xffff ? 0xffff : b; } give(F_C, 0); break;
+    case 0x88: rAX = 0; if (full386) { b = (ramsize - vesa_frame - 0x100000UL) >> 10; rAX = b > 0xffff ? 0xffff : b; } give(F_C, 0); break;
     case 0xe8:
         if (!full386 || rAL != 1) { ah(0x86); give(F_C, 1); break; }
-        b = (ramsize - 0x100000UL) >> 10; rAX = rCX = b > 15360 ? 15360 : b; rBX = rDX = b > 15360 ? (b - 15360) >> 6 : 0; give(F_C, 0); break;
+        b = (ramsize - vesa_frame - 0x100000UL) >> 10; rAX = rCX = b > 15360 ? 15360 : b; rBX = rDX = b > 15360 ? (b - 15360) >> 6 : 0; give(F_C, 0); break;
     case 0xc0: sES = 0xf000; rBX = 0xe6f5; ah(0); give(F_C, 0); break;
     case 0x24: if (rAL < 2) a20 = (u8)rAL; if (rAL == 2) al(a20); if (rAL == 3) rBX = 3; ah(0); give(F_C, 0); break;
     case 0x86: idles += 10; give(F_C, 0); break;

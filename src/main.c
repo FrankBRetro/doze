@@ -242,12 +242,12 @@ static void pens(void)
 }
 static u8 *wbuf;
 /* VESA's modes: has the window's picture room, and is there a window? */
-static int big_picture(int w, int h)
+static int big_picture(int w, int h, int bytes)
 {
     static long have = 38400L;
     long n = (long)(w >> 4) * 2 * h;
     u8 *p;
-    if (!view_room((long)w * h))
+    if (!view_room((long)w * h * bytes))
     {
         return 0;
     }
@@ -699,6 +699,11 @@ static int memory(void)
     if (most <= 0) most = (long)Malloc(-1L);
     while (ext > 1L << 20 && ext + ext / 4 + 5000000L > most) ext >>= 1;                /* half of it, and so on, if there is not enough */
     if (!opt_386 || !cpu020 || ext + ext / 4 + 5000000L > most) ext = 0;
+    if (ext)                                    /* VESA's pictures: 1280 x 1024 or 1024 x 768 with 32 bits */
+    {
+        long left = most - (ext + ext / 4 + 5000000L);
+        vesa_frame = left > 0x500000L ? 0x500000UL : left > 0x300000L ? 0x300000UL : 0;
+    }
     if (!pc_memory(want, ext) || !view_init()) return 0;
     if (win >= 0 && planes) { wbuf = want(38400L * planes); if (!wbuf) return 0; }
     most = Mxalloc(-1L, 3); if (most <= 0) most = (long)Malloc(-1L);

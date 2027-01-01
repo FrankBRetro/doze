@@ -14,7 +14,7 @@ u8 *vbuf, vfull, vsmall, vown; int vplanes, pw = 640, ph = 400; long vline; shor
 u8 vpix[256]; short vrgb[256][3]; int vpens;
 extern u8 v_dirty[256];
 static u8 *shadow;                      /* what was drawn last: 256K */
-static u8 row[768];                     /* lines that are new */
+static u8 row[1024];                    /* lines that are new */
 static u8 fresh, simple; static u16 odd_start; static int cur_old = -1, cell_h = 16;
 static u16 tab[2][8];                   /* even and odd columns, planes */
 static u32 pix256[256];                 /* 256 colours, or the 16, for pixels that are numbers */
@@ -72,12 +72,14 @@ static int nearest(const int *c)
 static u32 number(const int *c) { return vplanes == 16 ? (u32)(c[0] >> 1) << 11 | (c[1] >> 1) << 6 | c[2] >> 1 : (u32)(c[0] << 2 | c[0] >> 4) << 16 | (u32)(c[1] << 2 | c[1] >> 4) << 8 | (c[2] << 2 | c[2] >> 4); }
 void view_colours(void)
 {
-    int c, k, i, n = BYTES ? 256 : 16, rgb[3], l;
-    if (BYTES)
+    int c, k, i, n = BYTES ? 256 : 16, rgb[3], l, deep = DEEP;
+    if (deep && vplanes > 8) return;
+    if (BYTES || deep)
     {
         for (c = 0; c < 256; c++)
         {
             for (i = 0; i < 3; i++) rgb[i] = dac[c][i];
+            if (deep) { rgb[0] = c / 36 % 6 * 63 / 5; rgb[1] = c / 6 % 6 * 63 / 5; rgb[2] = c % 6 * 63 / 5; }        /* see deep_to() */
             if (vplanes > 8) pix256[c] = number(rgb); else if (vplanes > 2) pix256[c] = (u32)nearest(rgb);
             else { l = light(rgb); pix256[c] = vplanes == 1 ? l < 315 : (u32)(3 - l / 158); }
         }
@@ -144,7 +146,7 @@ static void bits_to(const u8 *s, u8 *d, int w, int c)
 /* a line of pixels that are numbers. y: for patterns */
 static void bytes_to(const u8 *s, u8 *d, int w, int y)
 {
-    int x, i, k; u16 *o = (u16 *)d;
+    int x, i, k, numbers = BYTES || DEEP; u16 *o = (u16 *)d;
     if (vplanes == 16) { for (x = 0; x < w; x++) *o++ = (u16)pix256[*s++]; return; }
     if (vplanes == 32) { u32 *l = (u32 *)d; for (x = 0; x < w; x++) *l++ = pix256[*s++]; return; }
     for (x = 0; x < w; x += 16)
@@ -152,11 +154,91 @@ static void bytes_to(const u8 *s, u8 *d, int w, int y)
         u16 q[8]; for (k = 0; k < vplanes; k++) q[k] = 0;
         for (i = 0; i < 16; i++)
         {
-            int c = *s++, v = BYTES ? (int)pix256[c] : pair[c & 15][(i ^ y) & 1];
+            int c = *s++, v = numbers ? (int)pix256[c] : pair[c & 15][(i ^ y) & 1];
             for (k = 0; v; k++, v >>= 1) if (v & 1) q[k] |= (u16)(0x8000U >> i);
         }
         for (k = 0; k < vplanes; k++) *o++ = q[k];
     }
+}
+/* a line of pixels that are colours, 15, 16 or 32 bits with the low byte first. On a screen with fewer colours each of these is one of
+   6 x 6 x 6, and a pattern makes up for the rest */
+static void deep_to(const u8 *s, u8 *d, int w, int y, int bits)
+{
+    static const u8 order[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+    static u8 few[1280];
+    const u8 *o = order[y & 3];
+    int x, r, g, b;
+    if (vplanes == 32)
+    {
+        u32 *l = (u32 *)d;
+        if (bits == 32)
+        {
+            for (x = 0; x < w; x++, s += 4)
+            {
+                *l++ = (u32)s[2] << 16 | (u32)s[1] << 8 | s[0];
+            }
+            return;
+        }
+        for (x = 0; x < w; x++, s += 2)
+        {
+            u16 v = (u16)(s[1] << 8 | s[0]);
+            if (bits == 15)
+            {
+                v = (u16)((v & 0x7fe0) << 1 | (v & 31));
+            }
+            r = v >> 11;
+            g = v >> 5 & 63;
+            b = v & 31;
+            *l++ = (u32)(r << 3 | r >> 2) << 16 | (u32)(g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+        }
+        return;
+    }
+    if (vplanes == 16)
+    {
+        u16 *q = (u16 *)d;
+        for (x = 0; x < w; x++)
+        {
+            if (bits == 32)
+            {
+                *q++ = (u16)((s[2] & 0xf8) << 8 | (s[1] & 0xf8) << 3 | s[0] >> 3);
+                s += 4;
+                continue;
+            }
+            *q = (u16)(s[1] << 8 | s[0]);
+            *q = bits == 15 ? (u16)((*q & 0x7fe0) << 1 | (*q & 31)) : (u16)(*q & 0xffdf);
+            q++;
+            s += 2;
+        }
+        return;
+    }
+    for (x = 0; x < w; x++)
+    {
+        int t = o[x & 3] * 16 + 8;                      /* 8 to 248: how much is rounded up */
+        if (bits == 32)
+        {
+            r = s[2];
+            g = s[1];
+            b = s[0];
+            s += 4;
+        }
+        else
+        {
+            u16 v = (u16)(s[1] << 8 | s[0]);
+            if (bits == 15)
+            {
+                v = (u16)((v & 0x7fe0) << 1 | (v & 31));
+            }
+            r = v >> 8 & 0xf8;
+            g = v >> 3 & 0xfc;
+            b = v << 3 & 0xf8;
+            s += 2;
+        }
+        r = (r * 5 + t) >> 8;
+        g = (g * 5 + t) >> 8;
+        b = (b * 5 + t) >> 8;
+        few[x] = (u8)(r * 36 + g * 6 + b);
+    }
+    bytes_to(few, d, w, y);
 }
 static void mark(int y, int n) { while (n-- > 0 && y < (int)sizeof row) row[y++] = 1; }
 
@@ -225,22 +307,32 @@ void view_draw(int cursor)
     }
     else if (vmode >= VESA_MODE)
     {
-        static u8 piece[1024];
+        static u8 piece[5120], now[128];
         u32 o = 0;
-        u16 now = fresh ? 0xffff : vesa_new;
-        vesa_new = 0;
-        for (y = 0, d = vbuf; y < ph; y++, d += vline, o += pw)
+        int bits = vesa_bits(), n = pw * (bits == 32 ? 4 : bits > 8 ? 2 : 1);
+        if (!vesa_seen(now, fresh))
+        {
+            return;
+        }
+        for (y = 0, d = vbuf; y < ph; y++, d += vline, o += n)
         {
             const u8 *s;
-            if (!((now >> (o >> 16) | now >> ((o + pw - 1) >> 16)) & 1))
+            if (!(now[o >> 16] | now[(o + n - 1) >> 16]))
             {
                 continue;
             }
-            s = vesa_line(o, pw, piece);
-            if (fresh || differs((const u32 *)s, (const u32 *)(shadow + o), pw >> 2))
+            s = vesa_line(o, n, piece);
+            if (fresh || differs((const u32 *)s, (const u32 *)(shadow + o), n >> 2))
             {
-                memcpy(shadow + o, s, pw);
-                bytes_to(s, d, pw, y);
+                memcpy(shadow + o, s, n);
+                if (bits > 8)
+                {
+                    deep_to(s, d, pw, y, bits);
+                }
+                else
+                {
+                    bytes_to(s, d, pw, y);
+                }
                 row[y] = 1;
             }
         }

@@ -34,13 +34,14 @@ u8 can386;                      /* there are buffers for jit3.c, and use386 may 
 int pc_memory(void *(*want)(long n), long ext)
 {
     u8 *p; ext &= ~0xffffL; if (!cpu020) ext = 0;
-    ramsize = RAMSIZE + ext; mapsize = ramsize >> 3;
+    if (!ext) vesa_frame = 0;
+    ramsize = RAMSIZE + ext + vesa_frame; mapsize = ramsize >> 3;
     p = want(ramsize + 4096 + 32);     /* a page more: see fpu() in sys386.c */ if (!p) return 0;
     ram = (u8 *)(((long)p + 31) & ~31L); vplane = want(262144L); p = want(mapsize + 580); jit_tabs = want(65536L); if (!vplane || !p || !jit_tabs) return 0;
     codemap = (u8 *)(((long)p + 3) & ~3L);
     if (ext)
     {
-        jit3_size = 1000000L; jit3_buf = want(jit3_size); tab3 = want(131072L); heads3 = want((ext >> 8) * 4 + 64);
+        jit3_size = 1000000L; jit3_buf = want(jit3_size); tab3 = want(131072L); heads3 = want(((ext + vesa_frame) >> 8) * 4 + 64);
         if (!jit3_buf || !tab3 || !heads3) return 0;
         jit3_init(); can386 = 1;
     }
