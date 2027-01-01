@@ -8,12 +8,13 @@
 #include "app.h"
 #include <tos.h>
 #include <string.h>
+#include <stdlib.h>
 
 u8 *vbuf, vfull, vsmall, vown; int vplanes, pw = 640, ph = 400; long vline; short band[24][2]; int nbands;
 u8 vpix[256]; short vrgb[256][3]; int vpens;
 extern u8 v_dirty[256];
 static u8 *shadow;                      /* what was drawn last: 256K */
-static u8 row[480];                     /* lines that are new */
+static u8 row[768];                     /* lines that are new */
 static u8 fresh, simple; static u16 odd_start; static int cur_old = -1, cell_h = 16;
 static u16 tab[2][8];                   /* even and odd columns, planes */
 static u32 pix256[256];                 /* 256 colours, or the 16, for pixels that are numbers */
@@ -30,7 +31,26 @@ int view_init(void)
 {
      int b, i;
     for (b = 0; b < 256; b++) { nib[b] = 0; for (i = 0; i < 8; i++) if (b >> (7 - i) & 1) nib[b] |= 15UL << (28 - 4 * i); }
-    shadow = Malloc(262144L); return shadow != 0; }
+    shadow = malloc(262144L); return shadow != 0; }
+/* pictures of VESA's modes: is there memory to remember what was drawn? */
+int view_room(long n)
+{
+    static long have = 262144L;
+    u8 *p;
+    if (n <= have)
+    {
+        return 1;
+    }
+    p = realloc(shadow, n);
+    if (!p)
+    {
+        return 0;
+    }
+    shadow = p;
+    have = n;
+    fresh = 1;
+    return 1;
+}
 void view_all(void) { fresh = 1; memset(v_dirty, 1, 256); cur_old = -1; }
 int view_size(void)
 {
@@ -52,8 +72,8 @@ static int nearest(const int *c)
 static u32 number(const int *c) { return vplanes == 16 ? (u32)(c[0] >> 1) << 11 | (c[1] >> 1) << 6 | c[2] >> 1 : (u32)(c[0] << 2 | c[0] >> 4) << 16 | (u32)(c[1] << 2 | c[1] >> 4) << 8 | (c[2] << 2 | c[2] >> 4); }
 void view_colours(void)
 {
-    int c, k, i, n = vmode == 0x13 ? 256 : 16, rgb[3], l;
-    if (vmode == 0x13)
+    int c, k, i, n = BYTES ? 256 : 16, rgb[3], l;
+    if (BYTES)
     {
         for (c = 0; c < 256; c++)
         {
@@ -132,13 +152,13 @@ static void bytes_to(const u8 *s, u8 *d, int w, int y)
         u16 q[8]; for (k = 0; k < vplanes; k++) q[k] = 0;
         for (i = 0; i < 16; i++)
         {
-            int c = *s++, v = vmode == 0x13 ? (int)pix256[c] : pair[c & 15][(i ^ y) & 1];
+            int c = *s++, v = BYTES ? (int)pix256[c] : pair[c & 15][(i ^ y) & 1];
             for (k = 0; v; k++, v >>= 1) if (v & 1) q[k] |= (u16)(0x8000U >> i);
         }
         for (k = 0; k < vplanes; k++) *o++ = q[k];
     }
 }
-static void mark(int y, int n) { while (n-- > 0 && y < 480) row[y++] = 1; }
+static void mark(int y, int n) { while (n-- > 0 && y < (int)sizeof row) row[y++] = 1; }
 
 /* ---- text ---- */
 /* hw.s: a byte in each of h lines of a plane. how: 0 none, 1 the letter, 2 all but the letter, 3 all */
@@ -182,7 +202,7 @@ void view_draw(int cursor)
 {
     int y, i, w8 = pw >> 3; u8 *d; static u8 num[640];
     if (vdirty || odd_start != vstart) { vdirty = 0; odd_start = vstart; view_colours(); view_all(); }
-    memset(row, 0, 480); nbands = 0;
+    memset(row, 0, sizeof row); nbands = 0;
     if (TEXT) text(cursor);
     else if (vplanar)
     {
@@ -201,6 +221,28 @@ void view_draw(int cursor)
             if (simple) plane_line(s, d, pw >> 4);
             else if (vplanes <= 8) planes_to(s, d, y, pw);
             else deep_line(s, d, w8, two, vplanes == 32);
+        }
+    }
+    else if (vmode >= VESA_MODE)
+    {
+        static u8 piece[1024];
+        u32 o = 0;
+        u16 now = fresh ? 0xffff : vesa_new;
+        vesa_new = 0;
+        for (y = 0, d = vbuf; y < ph; y++, d += vline, o += pw)
+        {
+            const u8 *s;
+            if (!((now >> (o >> 16) | now >> ((o + pw - 1) >> 16)) & 1))
+            {
+                continue;
+            }
+            s = vesa_line(o, pw, piece);
+            if (fresh || differs((const u32 *)s, (const u32 *)(shadow + o), pw >> 2))
+            {
+                memcpy(shadow + o, s, pw);
+                bytes_to(s, d, pw, y);
+                row[y] = 1;
+            }
         }
     }
     else

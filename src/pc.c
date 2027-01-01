@@ -32,6 +32,12 @@ static void give(int flag, int on)
     u32 a = LIN(sSS, rSP + 4);
     if (on) wrw(a, rdw(a) | flag); else wrw(a, rdw(a) & ~flag);
 }
+void pc_carry(int on) { give(F_C, on); }
+int pc_peek(u32 a) { return M(a); }
+void pc_poke(u32 a, int v) { M(a) = (u8)v; }
+void pc_from(u8 *to, u32 a, int n) { if (!full386) { memcpy(to, ram + a, n); return; } while (n--) *to++ = M(a++); }
+void pc_to(u32 a, const u8 *p, int n) { u32 a0 = a; int k = n; if (!full386) memcpy(ram + a, p, n); else while (k--) M(a++) = *p++; ram_changed(a0, n); }
+static u8 shared;               /* how many ticks until DOS is looked at again, for the folder */
 static void ah(int v) { rAX = (rAX & 255) | (u32)(v & 255) << 8; }
 static void al(int v) { rAX = (rAX & 0xff00) | (v & 255); }
 void int_to(int n)
@@ -66,7 +72,8 @@ static void eoi(void)
     if (kh != kt) irqs |= 2;
 }
 static int mlook;               /* the mouse was asked for not long ago */
-void pc_tick(void) { if (full386) { if (mlook) mlook--; ticks++; return; }           /* the time comes with hw_time */ irqs |= 1; ticks++; if (mlook) mlook--; }
+void pc_tick(void) {
+    if (shared) shared--; if (full386) { if (mlook) mlook--; ticks++; return; }           /* the time comes with hw_time */ irqs |= 1; ticks++; if (mlook) mlook--; }
 
 /* ---- the keyboard ---- */
 void pc_key(int scan)
@@ -167,6 +174,7 @@ static int disk(int d, int w, u32 lba, int n, u32 a)
 static void int16(void)
 {
     int f = rAH, h, k;
+    if (!shared && share[0] && share[0] != '-' && rdw(0x21 * 4 + 2) != 0xf000) { shared = 9; if (!folder_there() && rdw(0x2f * 4 + 2) != 0xf000) { cpu.ip = 0x368; return; } }        /* DOS runs: first asks it where its data is */
     switch (f)
     {
     case 0: case 0x10:
@@ -413,6 +421,8 @@ void pc_trap(int n)
     case 0x33: int33(); break;
     case 0x74: int74(); break;
     case 0xf8: eoi(); break;
+    case 0x50: folder_int(); break;
+    case 0x51: folder_start(); break;
     case 0xf0: quit_pc = 1; break;
     }
 }
@@ -448,6 +458,9 @@ void pc_boot(void)
     code(0xf0300L, s8, 9); wrw(0x20, 0x300); wrw(0x22, 0xf000); code(0xf0310L, s9, 7); wrw(0x24, 0x310); wrw(0x26, 0xf000);
     code(0xf0320L, s74, 18); wrw(0x74 * 4, 0x320); wrw(0x74 * 4 + 2, 0xf000); wrw(MCALL, 0xf04); wrw(MCALL + 2, 0xf000);
     ram[0xf0338L] = 0x0f; ram[0xf0339L] = 0xff; ram[0xf033aL] = 0xf8; ram[0xf033bL] = 0xcf;
+    shared = 0; folder_reset();         /* INT 2F with a folder: 0F FF 50 iret; and what asks DOS: push ds, push ax, mov ax,1203, int 2F, 0F FF 51, pop ax, pop ds, jmp to INT 16 */
+    code(0xf0388L, (const u8 *)"\xb8\x05\x4f\xcd\x10\xcb", 6);           /* vesa.c */
+    code(0xf0360L, (const u8 *)"\x0f\xff\x50\xcf", 4); code(0xf0368L, (const u8 *)"\x1e\x50\xb8\x03\x12\xcd\x2f\x0f\xff\x51\x58\x1f\xe9", 13); wrw(0xf0375L, 0xb0 - 0x377);
     for (i = 0; i < 8; i++) if (i != 4) { wrw((u32)(0x70 + i) * 4, 0x338); wrw((u32)(0x70 + i) * 4 + 2, 0xf000); }
     for (i = 10; i < 16; i++) { wrw((u32)i * 4, 0x338); wrw((u32)i * 4 + 2, 0xf000); }
     if (full386)                /* these do it with instructions, as a program that watches the ports expects */

@@ -36,5 +36,5 @@ void keys_flush(void);          /* all keys are up */
 void sound_off(void);
 /* ---- full.c */
 int full_run(void);             /* 0: back; -1: no screen of ours is possible */
-long full_bytes(void);
+long full_bytes(void); int view_room(long bytes);
 #endif

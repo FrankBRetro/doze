@@ -33,6 +33,12 @@ OpenGEM wants quick double-clicks, about a fifth of a second. The window has scr
 
 - **386 with DPMI** (menu PC): off, the PC has a 286. See below.
 
+### Drive D: is a folder
+
+A folder of the Atari is the PC's drive D:, so files need no disk image. Without a word in `DOZE.INF` it is the folder `DRIVE_D` beside Doze, if there is one; **Folder for D...** in the menu File takes another one, or none (`d=` in `DOZE.INF`; `d=-` is none). Both sides can write to it at the same time; DOS sees only names of the form 8.3.
+SpIDE puts its programs for PC GEM there (see its preferences): in OpenGEM open drive D: and start them.
+Plain TOS cannot make a file shorter without writing it anew; under MiNT and SpriNT that works. From DOS's view this is a network drive: CHKDSK, FORMAT and DEFRAG are not for it.
+
 The settings are in `DOZE.INF`.
 
 ### 386 and DPMI
@@ -68,7 +74,7 @@ Started from the AUTO folder or without an AES, Doze goes to full screen at once
 
 ## The PC
 
-8086, 186 and 286 instructions in real mode, those of the 386 with 32 bits, too; protected mode through DPMI only, for programs with 16 or 32 bits. 640 KB, 64 KB more at FFFF:0010, extended memory through DPMI. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours.
+8086, 186 and 286 instructions in real mode, those of the 386 with 32 bits, too; protected mode through DPMI only, for programs with 16 or 32 bits. 640 KB, 64 KB more at FFFF:0010, extended memory through DPMI. CGA text and graphics, EGA/VGA 16 colours with all write modes, 640 x 480 in black and white, 320 x 200 with 256 colours. A VESA BIOS (VBE 1.2) with 256 colours in 640 x 400, 640 x 480, 800 x 600 and 1024 x 768, in banks of 64K; those with more than 640 dots in a line in the window only. FreeGEM's drivers for it work (`SDW649.VGA` for 640 x 480): put one into `C:\GEMAPPS\GEMSYS` in place of `SDPSC9.VGA`.
 Hard disk C:, floppies A: and B:, mouse (INT 33), clock, speaker (as a tone of the sound chip). The BIOS is part of Doze; no ROM is needed.
 
 ## Speed

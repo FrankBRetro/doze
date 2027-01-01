@@ -3,7 +3,7 @@
 # then, in a simulated 68030, random code: the compiler against that interpreter, with exact flags (e) and without (n).
 set -e
 cd "$(dirname "$0")/.."; SPASM=${SPASM:-../spasm}; export SPASM; sh tests/build.sh
-S="src/jit.c src/jit3.c src/run.c src/interp.c src/cpu386.c src/sys386.c src/hw386.c src/fpu.c src/dpmi.c src/pc.c src/video.c src/font.c src/m68k.s src/m386.s src/sys.s src/vga.s"
+S="src/jit.c src/jit3.c src/run.c src/interp.c src/cpu386.c src/sys386.c src/hw386.c src/fpu.c src/dpmi.c src/pc.c src/folder.c src/share.c src/video.c src/vesa.c src/font.c src/m68k.s src/m386.s src/sys.s src/vga.s"
 case $(uname -sm) in "Linux x86_64"|"Linux i686")
     mkdir -p build/inc; echo 'void *memcpy(void *, const void *, unsigned); void *memmove(void *, const void *, unsigned); void *memset(void *, int, unsigned);' > build/inc/string.h
     cc -m32 -DHOST -ffreestanding -fno-pic -no-pie -fno-stack-protector -nostdlib -static -O1 -w -Ibuild/inc -o build/real386 tests/real386.c src/cpu386.c; build/real386

@@ -218,6 +218,35 @@ static void pens(void)
     vown = (u8)(opt_mine && planes == 4);
 }
 static u8 *wbuf;
+/* VESA's modes: has the window's picture room, and is there a window? */
+static int big_picture(int w, int h)
+{
+    static long have = 38400L;
+    long n = (long)(w >> 4) * 2 * h;
+    u8 *p;
+    if (!view_room((long)w * h))
+    {
+        return 0;
+    }
+    if (no_gem || in_full)
+    {
+        return w <= 640;
+    }
+    if (n > have)
+    {
+        p = malloc(n * planes);
+        if (!p)
+        {
+            return 0;
+        }
+        memcpy(p, wbuf, have * planes);
+        wbuf = p;                               /* the first one stays: it is of the program's own memory */
+        have = n;
+        vbuf = wbuf;
+        from.fd_addr = wbuf;
+    }
+    return 1;
+}
 static void window_picture(void)
 {
     vplanes = planes; vline = (long)(pw >> 4) * 2 * planes; vbuf = wbuf; vsmall = 0; pens(); view_size(); vline = (long)(pw >> 4) * 2 * planes; vdirty = 1;
@@ -347,7 +376,7 @@ static void mouse(int x, int y, int b)
     k = mine == 1 ? b & 3 : 0;
     if (over || mine == 1)
     {
-        corner(&in, &ox, &oy); ox = x - ox; oy = y - oy; if (pw == 320) ox *= 2; if (ph == 400) oy >>= 1;
+        corner(&in, &ox, &oy); ox = x - ox; oy = y - oy; if (pw == 320) ox *= 2; if (ph == 400 && vmode < 8) oy >>= 1;
         if (ox < 0) ox = 0; if (oy < 0) oy = 0; if (ox != left_x || oy != left_y) busy_t = last_t; left_x = ox; left_y = oy;
         pc_mouse_at(ox, oy);
     }
@@ -355,7 +384,7 @@ static void mouse(int x, int y, int b)
 }
 
 /* ---- the menu, made by hand: no resource file ---- */
-enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_SLEEP, M_640, M_512, M_386, M_SYS, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
+enum { M_ABOUT, M_DISKC, M_DISKA, M_DISKB, M_DISKD, M_OUTA, M_OUTB, M_QUIT, M_RESET, M_COLD, M_SLEEP, M_640, M_512, M_386, M_SYS, M_FULL, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_START, M_COUNT };
 static OBJECT menu[60]; static short item_ob[M_COUNT]; static int mobs;
 static int mob(int parent, int type, long spec, int x, int y, int w, int h)
 {
@@ -374,10 +403,10 @@ static void make_menu(void)
     static const char *const titles[] = { " Desk ", " File ", " PC ", " Options " };
     static const char *const items[4][12] = {
         { "  About Doze...       ", "---------------------", "  1", "  2", "  3", "  4", "  5", "  6", 0 },
-        { "  Hard disk C...          ", "  Floppy disk A...    ^\7O ", "  Floppy disk B...        ", "--------------------------", "  Take disk A out         ", "  Take disk B out         ", "--------------------------", "  Quit                ^\7Q ", 0 },
+        { "  Hard disk C...          ", "  Floppy disk A...    ^\7O ", "  Floppy disk B...        ", "  Folder for D...         ", "--------------------------", "  Take disk A out         ", "  Take disk B out         ", "--------------------------", "  Quit                ^\7Q ", 0 },
         { "  Restart             ^\7R ", "  Switch off and on       ", "  Sleep              ^\7F9 ", "--------------------------", "  640 KB of memory        ", "  512 KB of memory        ", "--------------------------", "  386 with DPMI           ", "  386, the whole machine  ", 0 },
         { "  Full screen         ^\7F ", "--------------------------", "  Pause in background     ", "  Sound                   ", "  PC's colours            ", "  Exact flags             ", "--------------------------", "  Start in full screen    ", 0 } };
-    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, M_SLEEP, -1, M_640, M_512, -1, M_386, M_SYS }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
+    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_DISKC, M_DISKA, M_DISKB, M_DISKD, -1, M_OUTA, M_OUTB, -1, M_QUIT }, { M_RESET, M_COLD, M_SLEEP, -1, M_640, M_512, -1, M_386, M_SYS }, { M_FULL, -1, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_START } };
     short cw, ch, bw, bh; int bar, act, scr, t, i, x, k, box, n, tx[4];
     graf_handle(&cw, &ch, &bw, &bh);
     mob(-1, G_IBOX, 0, 0, 0, scr_w, scr_h);
@@ -424,7 +453,7 @@ static int load_inf(void)
     for (s = strtok(t, "\r\n"); s; s = strtok(0, "\r\n"))
     {
         char *v = strchr(s, '='); int k; if (!v) continue; *v++ = 0; k = atoi(v); if (strlen(v) > 150) continue;
-        if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "path")) strcpy(fpath, v);
+        if (!strcmp(s, "a")) strcpy(disk[0], v); else if (!strcmp(s, "b")) strcpy(disk[1], v); else if (!strcmp(s, "c")) strcpy(disk[2], v); else if (!strcmp(s, "d")) strcpy(share, v); else if (!strcmp(s, "path")) strcpy(fpath, v);
         else if (!strcmp(s, "memory")) opt_mem = k == 512 ? 512 : 640; else if (!strcmp(s, "cpu")) opt_386 = (u8)(k != 286); else if (!strcmp(s, "machine")) opt_sys = (u8)(k != 0); else if (!strcmp(s, "extended")) opt_ext = k < 1 ? 1 : k > 64 ? 64 : k; else if (!strcmp(s, "rest")) opt_pause = (u8)k; else if (!strcmp(s, "sound")) opt_sound = (u8)k; else if (!strcmp(s, "colours")) opt_mine = (u8)k; else if (!strcmp(s, "full")) opt_full = (u8)k;
     }
     return 1;
@@ -433,11 +462,15 @@ static void save_inf(void)
 {
     char b[180]; int h; static char t[1000];
     inf_name(b); h = (int)Fcreate(b, 0); if (h < 0) return;
-    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\nextended=%d\r\nrest=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], opt_mem, opt_386 ? 386 : 286, opt_sys, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
+    sprintf(t, "a=%s\r\nb=%s\r\nc=%s\r\nd=%s\r\nmemory=%d\r\ncpu=%d\r\nmachine=%d\r\nextended=%d\r\nrest=%d\r\nsound=%d\r\ncolours=%d\r\nfull=%d\r\npath=%s\r\n", fh[0] < 0 ? "" : disk[0], fh[1] < 0 ? "" : disk[1], disk[2], share, opt_mem, opt_386 ? 386 : 286, opt_sys, opt_ext, opt_pause, opt_sound, opt_mine, opt_full, fpath);
     Fwrite(h, (long)strlen(t), t); Fclose(h);
 }
 
 /* ---- commands ---- */
+static int folder_wanted(void)
+{
+    return share[0] && strcmp(share, "-");
+}
 static void say(const char *s) { pointer(0); graf_mouse(ARROW, 0); sprintf(msg, "[1][%s][  OK  ]", s); form_alert(1, msg); }
 static void restart(void) { asleep = 0; conv_kb = (u16)opt_mem; quit_pc = 0; use386 = opt_386 && can386; full386 = use386 && opt_sys; pm = 0; jit_flush(); pc_boot(); vdirty = 1; }
 static int pick(const char *what, char *out)            /* the file selector; fpath keeps the folder */
@@ -458,6 +491,46 @@ static void choose(int u)
     if (fro[u]) say("The file is read-only:|the PC cannot write to it.");
     if (u == 2) restart();
 }
+/* ---- drive D: a folder ---- */
+static void no_folder(void)
+{
+    strcpy(share, "-");                         /* DOZE.INF keeps it: not DRIVE_D either */
+}
+static void choose_folder(void)
+{
+    static char f[300];
+    char *s;
+    if (folder_wanted())
+    {
+        switch (form_alert(1, "[2][The PC has a folder of yours|as its drive D.][Another|None|Cancel]"))
+        {
+        case 2:
+            no_folder();
+            save_inf();
+            restart();
+            return;
+        case 3:
+            return;
+        }
+    }
+    strcpy(fname, "X");                         /* OK with no name is no answer for us */
+    if (!pick("Open the folder for D, then OK", f))
+    {
+        fname[0] = 0;
+        return;
+    }
+    fname[0] = 0;
+    s = strrchr(f, '\\');
+    if (!s || s - f > 120)
+    {
+        say("This folder cannot be used.");
+        return;
+    }
+    s[1] = 0;
+    strcpy(share, f);
+    save_inf();
+    restart();
+}
 /* The key that asked for full screen must be up before the keyboard is ours: the system would not see it let go and
    repeat it for ever, and SpriNT's AES would be woken by that all the time and leave no processor for us. */
 static void let_go(void)
@@ -472,6 +545,11 @@ static void let_go(void)
 static void full(void)
 {
     int r; u8 k = kbd_on;
+    if (pw > 640)
+    {
+        say("Full screen shows up to|640 x 480 pixels.");
+        return;
+    }
     sound_off(); let_go(); pointer(0); palette(0); keys_flush(); kbd_on = 0;
     if (!is_sprint) { wind_update(BEG_UPDATE); graf_mouse(M_OFF, 0); }  /* with a workspace of its own nothing is locked: the others go on */
     asleep = behind = 0; r = full_run();
@@ -487,7 +565,7 @@ static void command(int id)
     switch (id)
     {
     case M_ABOUT: sound_off(); say("Doze " VERSION ", a PC with a 286 or 386|(C) 2026 Francis C Bullen|Free software: GPL 2 or later|FreeDOS and OpenGEM: see README"); break;
-    case M_DISKC: choose(2); break; case M_DISKA: choose(0); break; case M_DISKB: choose(1); break;
+    case M_DISKC: choose(2); break; case M_DISKA: choose(0); break; case M_DISKB: choose(1); break; case M_DISKD: choose_folder(); break;
     case M_OUTA: disk_out(0); break; case M_OUTB: disk_out(1); break;
     case M_QUIT: quit = 1; break;
     case M_RESET: case M_COLD: restart(); break;
@@ -604,6 +682,25 @@ static int memory(void)
     jit_size = most - (planes ? 100000L : 200000L); if (jit_size > 800000L) jit_size = 800000L; if (jit_size < 80000L) return 0;
     jit_buf = want(jit_size); return jit_buf != 0;
 }
+/* DOZE.INF names a folder, or there is one with the name DRIVE_D beside Doze */
+static void drive_d(void)
+{
+    char f[200];
+    int n;
+    if (!share[0])
+    {
+        sprintf(f, "%sDRIVE_D", home);
+        if (Fattrib(f, 0, 0) >= 0)
+        {
+            strcpy(share, f);
+        }
+    }
+    n = (int)strlen(share);
+    if (folder_wanted() && share[n - 1] != '\\')
+    {
+        strcpy(share + n, "\\");
+    }
+}
 static int hard_disk(void)
 {
     static char f[200];
@@ -617,8 +714,8 @@ static int alone(void)
     if (!load_inf()) { strcat(home, "DOZE\\"); if (!load_inf() && Fattrib(home, 0, 0) == -34) home[strlen(home) - 5] = 0; }
     if (!memory()) { puts("Doze: there is not enough memory."); return 1; }
     if (!hard_disk()) { puts("Doze: there is no C.IMG."); return 1; }
-    disk_in(0, disk[0]); disk_in(1, disk[1]); ktab[0] = 0; { u8 **k = Keytables(); if (k) memcpy(ktab, k, 12); }
-    conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; pc_init(); jit_init(); pc_boot(); if (full_run() < 0) { puts("Doze: this screen cannot be used."); return 1; }
+    disk_in(0, disk[0]); disk_in(1, disk[1]); drive_d(); ktab[0] = 0; { u8 **k = Keytables(); if (k) memcpy(ktab, k, 12); }
+    conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; vesa_room = big_picture; pc_init(); jit_init(); pc_boot(); if (full_run() < 0) { puts("Doze: this screen cannot be used."); return 1; }
     disk_out(0); disk_out(1); disk_out(2); return 0;
 }
 int main(int argc, char **argv)
@@ -643,8 +740,8 @@ int main(int argc, char **argv)
         static char f[300]; say("Doze needs a hard disk image.|Please choose C.IMG.|It is looked for beside Doze.");
         if (!pick("Hard disk image for C", f) || !disk_in(2, f)) goto out;
     }
-    disk_in(0, disk[0]); disk_in(1, disk[1]);
-    conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; pc_init(); jit_init(); pc_boot(); window_picture();
+    disk_in(0, disk[0]); disk_in(1, disk[1]); drive_d();
+    conv_kb = (u16)opt_mem; full386 = use386 && opt_sys; vesa_room = big_picture; pc_init(); jit_init(); pc_boot(); window_picture();
     kind = outer(pw, ph, &r); win = wind_create(kind, &desk); if (win < 0) { win = 0; say("There is no window left."); goto out; }
     name(); wind_open(win, &r); sliders(); if (vown) palette(1);
     Psignal(15, killed); Supexec(hook_on); kbd_on = 1; marks(); graf_mouse(ARROW, 0);

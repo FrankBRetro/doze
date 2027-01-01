@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "hostdir.h"
 static FILE *dk; static u32 dn; static long per = 20000; static int trace;
 u32 dsk_size(int d) { return d == 0x80 ? dn : 0; }
 int dsk_io(int d, int w, u32 l, int n, u8 *p) { fseek(dk, (long)l * 512, 0); return w ? fwrite(p, 512, n, dk) != n : fread(p, 512, n, dk) != n; }
@@ -28,12 +29,12 @@ static void shot(const char *f) {
         if (vmode < 4 || vmode == 7) { int cw = vmode < 2 ? 40 : 80; u32 a = (vmode == 7 ? 0xb0000 : 0xb8000) + (vstart + (y >> 4) * cw + (xx >> 3)) * 2; c = font16[ram[a]][y & 15] >> (7 - (xx & 7)) & 1 ? ram[a + 1] & 15 : ram[a + 1] >> 4 & 7; }
         else if (vplanar) { u8 *q = vplane + (((vstart + y * (w >> 3) + (xx >> 3)) & 0xffff) << 2); for (int i = 0; i < 4; i++) c |= (q[i] >> (7 - (xx & 7)) & 1) << i; }
         else if (vmode == 0x11) c = ram[0xa0000 + vstart + y * 80 + (xx >> 3)] >> (7 - (xx & 7)) & 1; else if (vmode == 6) c = ram[0xb8000 + (y & 1) * 0x2000 + (y >> 1) * 80 + (xx >> 3)] >> (7 - (xx & 7)) & 1;
-        int d = vmode == 0x13 ? ram[0xa0000 + y * 320 + xx] : vga_pal[c]; for (int i = 0; i < 3; i++) rgb[i] = dac[d][i] * 255 / 63; fwrite(rgb, 1, 3, o); }
+        static u8 vt[1024]; int d = vmode >= VESA_MODE ? *vesa_line((u32)y * w + xx, 1, vt) : vmode == 0x13 ? ram[0xa0000 + y * 320 + xx] : vga_pal[c]; for (int i = 0; i < 3; i++) rgb[i] = dac[d][i] * 255 / 63; fwrite(rgb, 1, 3, o); }
     fclose(o);
 }
 static void text(void) { for (int y = 0; y < 25; y++) { char b[82]; int n = 0; for (int i = 0; i < 80; i++) { int c = ram[0xb8000 + vstart * 2 + (y * 80 + i) * 2]; b[i] = c >= 32 && c < 127 ? c : c ? '#' : ' '; if (b[i] != ' ') n = i + 1; } b[n] = 0; if (n) puts(b); } }
 int main(int argc, char **argv) {
-    dk = fopen(argv[1], "r+b"); fseek(dk, 0, 2); dn = ftell(dk) / 512; { u32 mb = getenv("MB") ? atoi(getenv("MB")) : 16; ramsize = RAMSIZE + (mb << 20); } ram = calloc(1, ramsize + 65536); codemap = calloc(1, ramsize / 8 + 8192); use386 = getenv("I286") == 0; full386 = getenv("FULL") != 0; vplane = calloc(1, 262144); if (getenv("PER")) per = atol(getenv("PER")); trace = getenv("TRACE") ? atoi(getenv("TRACE")) : 0;
+    if (getenv("SHARE")) snprintf(share, sizeof share, "%s/", getenv("SHARE")); dk = fopen(argv[1], "r+b"); fseek(dk, 0, 2); dn = ftell(dk) / 512; { u32 mb = getenv("MB") ? atoi(getenv("MB")) : 16; ramsize = RAMSIZE + (mb << 20); } ram = calloc(1, ramsize + 65536); codemap = calloc(1, ramsize / 8 + 8192); use386 = getenv("I286") == 0; full386 = getenv("FULL") != 0; vplane = calloc(1, 262144); if (getenv("PER")) per = atol(getenv("PER")); trace = getenv("TRACE") ? atoi(getenv("TRACE")) : 0;
     if (full386) memset(codemap + 0x18000, 1, 0x8000); pc_init(); pc_boot();
     if (getenv("BZ")) {        /* a Linux kernel, without a boot loader */
         FILE *f = fopen(getenv("BZ"), "rb"); static u8 k[8 << 20]; int n = fread(k, 1, sizeof k, f), ss = (k[0x1f1] + 1) * 512; fclose(f); memcpy(ram + 0x90000, k, ss); memcpy(ram + 0x100000, k + ss, n - ss);
@@ -42,8 +43,9 @@ int main(int argc, char **argv) {
     FILE *s = argc > 2 ? fopen(argv[2], "r") : stdin; char l[300]; while (s && fgets(l, 300, s)) { l[strcspn(l, "\n")] = 0; int a, b, c; char *q = strchr(l, ' '); q = q ? q + 1 : l;
         if (!strncmp(l, "run", 3)) ticks(atoi(q)); else if (!strncmp(l, "ctrl", 4)) { int k = strtol(q, 0, 16); pc_key(0x1d); ticks(2); pc_key(k); ticks(2); pc_key(k | 128); ticks(2); pc_key(0x9d); ticks(2); } else if (!strncmp(l, "shot", 4)) shot(q); else if (!strcmp(l, "text")) text(); else if (!strncmp(l, "key", 3)) { int k = strtol(q, 0, 16); pc_key(k); ticks(1); pc_key(k | 128); ticks(1); }
         else if (!strncmp(l, "type", 4)) { static const char *m = "\0\0331234567890-=\010\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 "; for (; *q; q++) { int k = 0; int ch = *q; for (int i = 0; i < 58; i++) if (m[i] == tolower(ch)) k = i; pc_type(k ? k : 0x35, ch); ticks(1); pc_key((k ? k : 0x35) | 128); ticks(1); } pc_key(0x1c); ticks(1); pc_key(0x9c); ticks(1); }
+        else if (!strncmp(l, "until", 5)) { char f[300]; int i; c = getenv("UNTIL") ? atoi(getenv("UNTIL")) : 20000; snprintf(f, sizeof f, "%s%s", share, q); for (i = 0; i < c && access(f, 0); i++) ticks(1); if (i == c) printf("TIMEOUT\n"); ticks(2); }
         else if (!strncmp(l, "dump", 4)) { int sg, of; sscanf(q, "%x:%x %d", &sg, &of, &c); FILE *f = fopen("dump.bin", "wb"); fwrite(ram + sg * 16 + of, 1, c, f); fclose(f); }
         else if (!strncmp(l, "mouse", 5)) { sscanf(q, "%d %d %d", &a, &b, &c); pc_mouse(a, b, c); ticks(1); } else if (!strncmp(l, "trace", 5)) trace = atoi(q);
-        else if (!strcmp(l, "faults")) { for (int i = 0; i < 32; i++) if (sys_faults[i]) printf("exception %d: %ld  ", i, sys_faults[i]); printf("\n"); } else if (!strcmp(l, "regs")) printf("pm %d cs:ip %04x:%04x ss:sp %04x:%04x ax %04x | %04x:%08x eax %08x esp %08x fl %x halted %d mode %x steps %lu, %lu protected\n", pm, sCS, cpu.ip, sSS, rSP, rAX, c3.s[1], c3.ip, c3.r[0], c3.r[4], c3.fl, halted, vmode, steps, steps3); }
+        else if (!strcmp(l, "faults")) { for (int i = 0; i < 32; i++) if (sys_faults[i]) printf("exception %d: %ld  ", i, sys_faults[i]); printf("\n"); } else if (!strcmp(l, "stack")) { u32 s = c3.b[2] + c3.r[4]; for (int i = 0; i < 24; i++) printf("%08x ", *(u32 *)(ram + s + i * 4)); printf("\n"); } else if (!strcmp(l, "regs")) printf("pm %d cs:ip %04x:%04x ss:sp %04x:%04x ax %04x | %04x:%08x eax %08x esp %08x fl %x halted %d mode %x steps %lu, %lu protected\n", pm, sCS, cpu.ip, sSS, rSP, rAX, c3.s[1], c3.ip, c3.r[0], c3.r[4], c3.fl, halted, vmode, steps, steps3); }
     fflush(stdout); return 0;
 }

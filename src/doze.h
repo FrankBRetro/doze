@@ -84,6 +84,24 @@ void ram_changed(u32 a, u32 n); /* memory was written without the processor */
 
 int rom_write(u32 a, u32 n);    /* 1: that was ROM, and is as before */
 
+int pc_peek(u32 a); void pc_poke(u32 a, int v); /* a byte of memory, for the BIOS */
+void pc_from(u8 *to, u32 a, int n); void pc_to(u32 a, const u8 *p, int n);
+void pc_carry(int on);          /* in the flags that the interrupt's caller gets */
+
+/* ---- folder.c: a folder as a drive ---- */
+extern char share[160];         /* the folder; empty: none */
+int folder_int(void); void folder_start(void); int folder_there(void); void folder_reset(void);
+/* from the program around it. Errors are DOS's numbers, 0 is none; those of open and io are negative */
+typedef struct { char name[14]; u8 attr; u16 time, date; u32 size; } FOUND_;
+#ifdef HOST
+#define PATH_SEP '/'
+#else
+#define PATH_SEP '\\'
+#endif
+int host_first(const char *folder, FOUND_ *f); int host_next(FOUND_ *f); int host_info(const char *path, FOUND_ *f); void host_now(FOUND_ *f);
+int host_open(const char *path, int mode, int attr); void host_close(int h); int host_io(int h, int write, u32 pos, int n, u8 *p); void host_cut(int h, u32 size); void host_closeall(void);
+int host_dir(const char *path, int make); int host_delete(const char *path); int host_rename(const char *from, const char *to); int host_attr(const char *path, int attr); void host_room(long *kb);
+
 /* ---- video.c ---- */
 extern u8 vmode, vplanar;       /* the BIOS's mode; planar: A0000 goes through vga_rd and vga_wr */
 extern u8 vdirty;               /* the mode, the palette or the start has changed */
@@ -92,7 +110,12 @@ extern u8 *vplane;              /* 256K: the four planes */
 extern u8 font16[256][16], font8[256][8];
 int vga_rd(u32 a); void vga_wr(u32 a, int v);
 int vga_in(int port); void vga_out(int port, int v);
-void int10(void); void video_reset(void);
+void int10(void); void video_reset(void); void video_mode(int m);
+/* ---- vesa.c ---- */
+#define VESA_MODE 0x20          /* vmode from here on: 256 colours, and the picture is not in the PC's memory */
+#define BYTES (vmode == 0x13 || vmode >= VESA_MODE)
+extern u16 vesa_new; extern int (*vesa_room)(int w, int h);
+void vesa_int(void); int vesa_size(int *w, int *h); const u8 *vesa_line(u32 a, int n, u8 *t); void vesa_pixel(int x, int y, int c);
 void tty(int c);
 void vsize(int *w, int *h, int *planes);        /* what is shown now */
 #endif
