@@ -134,6 +134,15 @@ Free software, built from these sources without changes (Open Watcom), and from 
 
 If you pass the disk image on, pass these addresses or the sources on with it.
 
+## How fast is it?
+
+`bench/CPUBENCH.EXE` is a small program for DOS. It runs five loops for a second each and says which real PC would be as fast: an 8086, 286,
+386DX, 486DX or Pentium, and with how many MHz. It runs on a real PC too, from the 8086 on. Start it in Doze with nothing else running.
+
+The speed of the real ones is not measured but counted, from the clocks that Intel's manuals give for each instruction. So they are at
+their best there, with no waiting for memory; many a real 286 or 386 was slower. The loops are small, which suits a translator like Doze's:
+large programs can come out lower. In the normal mode it says that Doze is a 286, because programs cannot see more of the processor there.
+
 ## Tested
 
 In simulators only so far. FreeDOS and OpenGEM did the same as a plain interpreter: 1.2 million instructions compared block by block in five ways, and 21 million at each BIOS call, with all memory and the VGA's planes.
