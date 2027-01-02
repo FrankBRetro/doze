@@ -84,6 +84,8 @@ int main(int argc, char **argv) {
         if (!strncmp(l, "run", 3)) ticks(atoi(q)); else if (!strncmp(l, "ctrl", 4)) { int k = strtol(q, 0, 16); pc_key(0x1d); ticks(2); pc_key(k); ticks(2); pc_key(k | 128); ticks(2); pc_key(0x9d); ticks(2); } else if (!strncmp(l, "shot", 4)) shot(q); else if (!strcmp(l, "text")) text(); else if (!strncmp(l, "key", 3)) { int k = strtol(q, 0, 16); pc_key(k); ticks(1); pc_key(k | 128); ticks(1); }
         else if (!strncmp(l, "type", 4)) { static const char *m = "\0\0331234567890-=\010\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 "; for (; *q; q++) { int k = 0; int ch = *q; for (int i = 0; i < 58; i++) if (m[i] == tolower(ch)) k = i; pc_type(k ? k : 0x35, ch); ticks(1); pc_key((k ? k : 0x35) | 128); ticks(1); } pc_key(0x1c); ticks(1); pc_key(0x9c); ticks(1); }
         else if (!strncmp(l, "until", 5)) { char f[300]; int i; c = getenv("UNTIL") ? atoi(getenv("UNTIL")) : 20000; snprintf(f, sizeof f, "%s%s", share, q); for (i = 0; i < c && access(f, 0); i++) ticks(1); if (i == c) printf("TIMEOUT\n"); ticks(2); }
+        else if (!strncmp(l, "calt", 4)) { int k = strtol(q, 0, 16); pc_key(0x1d); ticks(2); pc_key(0x38); ticks(2); pc_key(k); ticks(2); pc_key(k | 128); ticks(2); pc_key(0xb8); ticks(2); pc_key(0x9d); }
+        else if (!strncmp(l, "per ", 4)) per = atol(q);
         else if (!strncmp(l, "dump", 4)) { int sg, of; sscanf(q, "%x:%x %d", &sg, &of, &c); FILE *f = fopen("dump.bin", "wb"); fwrite(ram + sg * 16 + of, 1, c, f); fclose(f); }
         else if (!strncmp(l, "save", 4)) { FILE *f = fopen(q, "wb"); fwrite(ram, 1, ramsize, f); fclose(f); }
         else if (!strcmp(l, "dbl")) { for (a = 0; a < 4; a++) { pc_mouse(0, 0, !(a & 1)); quarter(); } ticks(1); }

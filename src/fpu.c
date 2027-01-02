@@ -12,6 +12,9 @@ typedef union { float f; u32 l; } FLT;
 #define HI 0
 #define LO 1
 #endif
+#ifdef HOST
+extern u8 cpu64;
+#endif
 u8 fpu16;                       /* the environment is that of code with 16 bits */
 static double st[8]; static u8 used[8]; static int tp, sw; static int cw = 0x37f;
 #define ST(i) st[(tp + (i)) & 7]
@@ -170,6 +173,21 @@ int fpu_op(int op, int m, u32 a)
         }
         return 0;
     }
+#ifdef HOST
+    if (cpu64 && op >= 2 && ((op == 2 || op == 3) ? r < 4 || (op == 3 && r < 7 && r > 4) : op == 7 && (r == 5 || r == 6)))     /* since the Pentium Pro: FCMOVcc, FCOMI */
+    {
+        if (r < 4)
+        {
+            k = r == 0 ? c3.fl & 1 : r == 1 ? c3.fl & 0x40 : r == 2 ? c3.fl & 0x41 : c3.fl & 4;
+            if (!k == (op == 3)) ST(0) = ST(i);
+            return 1;
+        }
+        cmp(ST(0), ST(i));
+        c3.fl = (c3.fl & ~0x8d5UL) | (sw >> 8 & 0x45);
+        if (op == 7) pop();
+        return 1;
+    }
+#endif
     switch (op)
     {
     case 0: if (r == 2 || r == 3) { cmp(ST(0), ST(i)); if (r == 3) pop(); } else ST(0) = arith(r, ST(0), ST(i)); return 1;
