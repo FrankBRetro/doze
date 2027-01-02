@@ -34,29 +34,67 @@ void ram_changed(u32 a, u32 n)
     (void)a;
     (void)n;
 }
-static FILE *disk;
-static u32 sectors;
+static FILE *disk, *floppy[2];
+static u32 sectors, floppy_size[2];
 static pthread_mutex_t disk_lock = PTHREAD_MUTEX_INITIALIZER;
 u32 dsk_size(int d)
 {
-    return d == 0x80 ? sectors : 0;
+    return d == 0x80 ? sectors : d >= 0 && d < 2 ? floppy_size[d] : 0;
 }
 int dsk_io(int d, int write, u32 at, int n, u8 *p)
 {
     int bad;
-    if (d != 0x80 || !disk)
+    FILE *disk_;
+    if (d != 0x80 && (d < 0 || d > 1))
     {
         return 1;
     }
     pthread_mutex_lock(&disk_lock);
-    bad = fseeko(disk, (off_t)at * 512, SEEK_SET) != 0;
-    bad = bad || (write ? fwrite(p, 512, (size_t)n, disk) : fread(p, 512, (size_t)n, disk)) != (size_t)n;
+    disk_ = d == 0x80 ? disk : floppy[d];
+    if (!disk_)
+    {
+        pthread_mutex_unlock(&disk_lock);
+        return 1;
+    }
+    bad = fseeko(disk_, (off_t)at * 512, SEEK_SET) != 0;
+    bad = bad || (write ? fwrite(p, 512, (size_t)n, disk_) : fread(p, 512, (size_t)n, disk_)) != (size_t)n;
     if (write)
     {
-        fflush(disk);
+        fflush(disk_);
     }
     pthread_mutex_unlock(&disk_lock);
     return bad;
+}
+int pcrun_floppy(int d, const char *image)
+{
+    FILE *f = NULL, *was;
+    u32 n = 0;
+    if (image && *image)
+    {
+        f = fopen(image, "r+b");
+        f = f ? f : fopen(image, "rb");
+        if (!f)
+        {
+            return 0;
+        }
+        fseeko(f, 0, SEEK_END);
+        n = (u32)(ftello(f) / 512);
+        if (!n)
+        {
+            fclose(f);
+            return 0;
+        }
+    }
+    pthread_mutex_lock(&disk_lock);
+    was = floppy[d & 1];
+    floppy[d & 1] = f;
+    floppy_size[d & 1] = n;
+    pthread_mutex_unlock(&disk_lock);
+    if (was)
+    {
+        fclose(was);
+    }
+    return 1;
 }
 void clock_now(int *t)
 {
@@ -178,6 +216,10 @@ void pcrun_key(int scan, int up)
 {
     put(1, scan, up, 0);
 }
+void pcrun_type(int scan, int character)
+{
+    put(4, scan, character, 0);
+}
 void pcrun_mouse(int dx, int dy, int buttons)
 {
     put(2, dx, dy, buttons);
@@ -214,6 +256,9 @@ static void take(void)
                 pc_key(0xe0);
             }
             pc_key((l.a & 127) | (l.b ? 128 : 0));
+            break;
+        case 4:
+            pc_type(l.a & 127, l.b);
             break;
         case 2:
             pc_mouse(l.a, l.b, l.c);
@@ -327,7 +372,7 @@ static void *machine(void *none)
         {
             if (t - idle_from > 0.5)
             {
-                usleep(1000);
+                core_sleep(4);                  /* a key or the mouse ends it at once */
             }
         }
         else

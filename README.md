@@ -68,6 +68,15 @@ On a 1-plane screen OpenGEM is nicer with its black and white driver: put `disk/
 Full screen gets a workspace of its own (`shel_write()` 0x57), so other programs go on running. If SpriNT gives none, Doze stays in its window and does not touch the hardware.
 When the PC only waits for a key, Doze gives nearly all its time away.
 
+### In the Mac's own code
+
+SpriNTtoMac can start programs made for the Mac's own processor (its menu *Machine > Allow Programs for the Mac's Processor*). `sh native/build.sh` puts such a Doze behind the one for the 68030, in one
+`DOZE.PRG`: SpriNTtoMac takes the fast one, everything else the old one. It wants SpriNTtoMac's folder beside this one, or `SPRINTTOMAC=` with its place, and builds for the computer it runs on.
+
+It is the engine of `Doze.app`, in a GEM window: always the whole machine, with 1 to 4 processors and 16 to 512 MB (menu *PC*; the PC starts anew for that). The picture fills a window of any size.
+*Ctrl-Alternate 1* and *2* make it as large as the PC's screen or twice that, *F* gives it all of the screen below the menu bar. It reads the same `DOZE.INF`, and adds `nativememory=` and `nativecores=`.
+It needs a screen with 32 bits for a pixel. `native/gem.c` is all of it that is new; the PC is `mac/pcrun.c`.
+
 ### Without GEM
 
 Started from the AUTO folder or without an AES, Doze goes to full screen at once. It looks for `DOZE.INF` and `C.IMG` in the current folder and in `DOZE\`.
