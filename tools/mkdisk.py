@@ -22,19 +22,31 @@ def put(b):
 def when(p):
     t = time.localtime(os.path.getmtime(p)); y = max(t.tm_year, 1980)
     return t.tm_hour << 11 | t.tm_min << 5 | t.tm_sec // 2, (y - 1980) << 9 | t.tm_mon << 5 | t.tm_mday
-def entry(name, attr, first, size, p):
-    a, _, e = name.upper().partition('.'); tm, d = when(p)
-    assert len(a) <= 8 and len(e) <= 3, name
-    return a.ljust(8).encode() + e.ljust(3).encode() + bytes([attr]) + bytes(10) + struct.pack('<HHHI', tm, d, first, size)
+def short(x, had):                              # its name of 8.3, and whether it needs a long one beside it
+    up = x.upper(); a, _, e = up.rpartition('.') if '.' in x else (up, '', '')
+    if up.count('.') <= 1 and 0 < len(a) <= 8 and len(e) <= 3 and ' ' not in x and '+' not in x: return (a, e), False
+    a = ''.join(c for c in a if c not in ' .+,;=[]') or 'X'; e = ''.join(c for c in e if c not in ' +,;=[]')[:3]; k = 1
+    while (a[:7 - len(str(k))] + '~%d' % k, e) in had: k += 1
+    return (a[:7 - len(str(k))] + '~%d' % k, e), True
+def entry(name, attr, first, size, p, had):
+    (a, e), long = short(name, had); had.add((a, e)); tm, d = when(p); out = b''; n = a.ljust(8).encode() + e.ljust(3).encode()
+    if long:
+        c = 0
+        for v in n: c = ((c & 1) << 7 | c >> 1) + v & 255
+        w = name.encode('utf-16le') + b'\0\0'; w = w[:-2] if len(name) % 13 == 0 else w; k = (len(name) + 12) // 13; w = w.ljust(k * 26, b'\xff')
+        for i in range(k - 1, -1, -1):
+            q = w[i * 26:i * 26 + 26]; out += bytes([i + 1 | (0x40 if i == k - 1 else 0)]) + q[:10] + b'\x0f\0' + bytes([c]) + q[10:22] + b'\0\0' + q[22:]
+    return out + n + bytes([attr]) + bytes(10) + struct.pack('<HHHI', tm, d, first, size)
 def folder(p, up):
     names = sorted((x for x in os.listdir(p) if not x.startswith('.')), key=lambda x: (x.upper() != 'KERNEL.SYS', x.upper() != 'COMMAND.COM', x.upper())); out = b''; subs = []
     if up is not None:
-        k = (len(names) + 2) * 32; me = put(bytes(k)); out += b'.          \x10' + bytes(10) + struct.pack('<HHHI', *when(p), me, 0) + b'..         \x10' + bytes(10) + struct.pack('<HHHI', *when(p), up, 0)
+        k = (sum(1 + (len(x) + 12) // 13 for x in names) + 2) * 32; me = put(bytes(k)); out += b'.          \x10' + bytes(10) + struct.pack('<HHHI', *when(p), me, 0) + b'..         \x10' + bytes(10) + struct.pack('<HHHI', *when(p), up, 0)
     else: me = 0
+    had = set()
     for x in names:
         q = os.path.join(p, x)
-        if os.path.isdir(q): out += entry(x, 0x10, folder(q, me), 0, q)
-        else: b = open(q, 'rb').read(); out += entry(x, 0x20, put(b), len(b), q)
+        if os.path.isdir(q): out += entry(x, 0x10, folder(q, me), 0, q, had)
+        else: b = open(q, 'rb').read(); out += entry(x, 0x20, put(b), len(b), q, had)
     if up is None: out += label + b'\x08' + bytes(10) + struct.pack('<HHHI', *when(p), 0, 0); assert len(out) <= root * 32; o = (res + 2 * fat) * 512
     else: o = (base + (me - 2) * spc) * 512
     data[o:o + len(out)] = out; return me
