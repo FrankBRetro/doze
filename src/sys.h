@@ -3,6 +3,9 @@
 #ifndef SYS_H
 #define SYS_H
 extern u8 cpu486, hw_poke;
+#ifdef HOST
+extern u8 cpu64;                                 /* a processor with 64 bits: long64.h */
+#endif
 extern u8 full386;              /* the whole 386, instead of the one with the DPMI host */
 extern u8 sys_again;            /* 1: the BIOS has started the PC again; 2: a chip wants it */
 extern long sys_faults[32];     /* how often there was each exception */

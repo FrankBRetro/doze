@@ -40,6 +40,11 @@ int sys_mark(void); void sys_back(void);                /* hw386.s: they keep d2
 #define FVM 0x20000UL
 #define PE (cr0 & 1)
 #define PG (cr0 >> 31)
+#ifdef HOST
+#define PAE (PG && cr4 & 32)     /* of long mode, too */
+#else
+#define PAE 0
+#endif
 #define VM (c3.fl & FVM)
 #define IOPL ((int)(c3.fl >> 12 & 3))
 
@@ -55,6 +60,20 @@ static u8 lk; static u32 lkv;           /* an instruction with LOCK, while there
 static u8 bvm;                  /* the BIOS works for a program in virtual 8086 mode, with paging */
 long sys_faults[32];
 
+#ifdef HOST
+/* ---- 64 bits: see long64.h ---- */
+typedef unsigned long long u64; typedef long long s64;
+static u64 q[16], rip, efer, cr2q, fsq, gsq, kgsq, star, lstar, sfmask, pat = 0x0007040600070406ULL, sv_rip, sv_rsp;
+static u32 cr4;
+static u8 lma, l64, cs64;       /* long mode; the registers are in q; the code segment has code with 64 bits */
+static u8 quiet, in_frame, frame_cpl;
+u8 cpu64;                       /* there is such a processor: CPUID says so */
+#else
+#define lma 0
+#define l64 0
+#define cs64 0
+#define cpu64 0
+#endif
 static void exc(int n, u32 e) { xn = n; xe = e; BACK(); }
 #define gp(e) exc(13, e)
 #define ud() exc(6, 0)
@@ -72,7 +91,12 @@ static void exc(int n, u32 e) { xn = n; xe = e; BACK(); }
 #define NTLB 2048
 static struct { u32 tag, phys; } tlb[NTLB];
 static u32 fpage; static u8 *fwin;        /* the page that instructions come from: its address with 1 for ring 3 and 2 for valid, and where it is */
-static void tlb_flush(void) { int i; fpage = 0; for (i = 0; i < NTLB; i++) tlb[i].tag = 0; }
+#ifdef HOST
+static void tlb64(void);
+#else
+#define tlb64()
+#endif
+static void tlb_flush(void) { int i; fpage = 0; for (i = 0; i < NTLB; i++) tlb[i].tag = 0; tlb64(); }
 static void pw(u32 a, u32 v) { u8 *p = ram + a; ORDER(); p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
 static u32 walk(u32 lin, int user, int wr)
 {
@@ -87,11 +111,80 @@ static u32 walk(u32 lin, int user, int wr)
 none:
     cr2 = lin; exc(14, (u32)(wr << 1 | user << 2)); return 0;
 }
+#ifdef HOST
+static u32 walk4(u64 lin, int user, int wr, int ex)     /* four levels, with NX, and pages of 4K, 2M and 1G. quiet: ffffffff instead of an exception */
+{
+    u32 at, b = cr3 & 0xfffff000UL, code = (u32)(wr << 1 | user << 2) | (ex && efer & 0x800 ? 16 : 0);
+    u64 e, rights = 6, nx = 0;
+    int k, sh;
+    if (!lma)                                   /* PAE without long mode: three levels, and the first one has four entries without rights */
+    {
+        b = cr3 & 0xffffffe0UL;
+    }
+    else if ((lin + (1ULL << 47)) >> 48)
+    {
+        if (quiet)
+        {
+            return 0xffffffffUL;
+        }
+        gp(0);
+    }
+    for (k = lma ? 3 : 2; ; k--)
+    {
+        sh = 12 + 9 * k;
+        at = b + ((u32)(lin >> sh & 511) << 3);
+        e = (u64)rl(at + 4) << 32 | rl(at);
+        if (!(e & 1))
+        {
+            break;
+        }
+        if (k == 2 && !lma)
+        {
+            if (e & 0x1e6)
+            {
+                gp(0);                          /* the real one says that when CR3 is loaded */
+            }
+            b = (u32)e & 0xfffff000UL;
+            continue;
+        }
+        rights &= e;
+        nx |= efer & 0x800 ? e >> 63 : 0;
+        if (!k || (k < 3 && e & 128))
+        {
+            if ((user && !(rights & 4)) || (wr && !(rights & 2) && (user || cr0 & 0x10000UL)) || (ex && nx))
+            {
+                code |= 1;
+                break;
+            }
+            if (!quiet && (e & (wr ? 96 : 32)) != (u32)(wr ? 96 : 32) && at < ramsize - 4)
+            {
+                pw(at, (u32)e | (wr ? 96 : 32));
+            }
+            return (u32)((e & 0xffffffffff000ULL & ~((1ULL << sh) - 1)) | (lin & ((1ULL << sh) - 1)));
+        }
+        if (!quiet && !(e & 32) && at < ramsize - 4)
+        {
+            pw(at, (u32)e | 32);
+        }
+        b = (u32)e & 0xfffff000UL;
+    }
+    if (quiet)
+    {
+        return 0xffffffffUL;
+    }
+    cr2q = lin;
+    cr2 = (u32)lin;
+    exc(14, code);
+    return 0;
+}
+#else
+#define walk4(a, b, c, d) walk(a, b, c)
+#endif
 static u32 phys(u32 lin, int user, int wr)
 {
     u32 i, t; if (!PG) return lin;
     i = (lin >> 12 & 511) << 2 | user << 1 | wr; t = (lin & 0xfffff000UL) | 4 | user << 1 | wr;
-    if (tlb[i].tag != t) { u32 p = walk(lin, user, wr); tlb[i].phys = p; tlb[i].tag = t; }
+    if (tlb[i].tag != t) { u32 p = PAE ? walk4(lin, user, wr, 0) & 0xfffff000UL : walk(lin, user, wr); tlb[i].phys = p; tlb[i].tag = t; }
     return tlb[i].phys | (lin & 0xfff);
 }
 /* memory as the processor's pins see it. C0000-FFFFF is ROM or nothing */
@@ -168,7 +261,7 @@ static void setr(int i, u32 v, int z)
 /* the instruction's bytes come from one page nearly always. at: linear, in the page at fwin afterwards, or 0 if it is not memory */
 static int window(u32 at)
 {
-    u32 p = phys(at, US, 0) & 0xfffff000UL;
+    u32 p = (PAE ? walk4(at, US, 0, 1) : phys(at, US, 0)) & 0xfffff000UL;
     if (p >= ramsize - 4096 || (vplanar && (p & 0xffff0000UL) == 0xa0000UL)) { fpage = 0; return 0; }
     fwin = ram + p; fpage = (at & 0xfffff000UL) | 2 | US; return 1;
 }
@@ -222,7 +315,13 @@ static void put(int s, int sel, DESC *d)
 {
     if (!(d->hi & 0x100)) { d->hi |= 0x100; swr(d->at + 5, d->hi >> 8 & 255, 0); }
     c3.s[s] = (u16)sel; c3.b[s] = D_BASE(*d); sg[s].lim = d_lim(d); sg[s].acc = (u8)D_ACC(*d); sg[s].g = (u8)(d->hi >> 16 & 0xf0);
-    if (s == 1) { c3.big = (u16)(d->hi >> 22 & 1); } else if (s == 2) c3.sbig = (u16)(d->hi >> 22 & 1);
+    if (s == 1)
+    {
+        c3.big = (u16)(d->hi >> 22 & 1);
+#ifdef HOST
+        cs64 = (u8)(lma && d->hi & 0x200000UL);
+#endif
+    } else if (s == 2) c3.sbig = (u16)(d->hi >> 22 & 1);
 }
 static void nullseg(int s, int sel) { c3.s[s] = (u16)sel; c3.b[s] = 0; sg[s].acc = 0; sg[s].lim = 0; sg[s].g = 0; }
 static void realseg(int s, int sel)             /* real mode keeps the limit, virtual 8086 mode has its own */
@@ -330,7 +429,22 @@ static void inner(int pl, int *ss, u32 *sp)
 }
 
 /* ---- interrupts ---- */
+static void intr32(int n, int soft, int haserr, u32 e);
+#ifdef HOST
+static void intr64(int n, int soft, int haserr, u32 e);
+#endif
 static void intr(int n, int soft, int haserr, u32 e)
+{
+#ifdef HOST
+    if (lma)
+    {
+        intr64(n, soft, haserr, e);
+        return;
+    }
+#endif
+    intr32(n, soft, haserr, e);
+}
+static void intr32(int n, int soft, int haserr, u32 e)
 {
     DESC g, d; int t, big, sel, pl, ss; u32 off, sp, f = c3.fl, osp = ESP, x = ext; int os_ = c3.s[2], ocs = c3.s[1]; u16 v86[4];
     if (!PE)
@@ -367,7 +481,24 @@ static const u8 has_err[32] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0 }
 /* the exception xn: from a fault, or on the way to another one */
 static void restore(void)
 {
-    int i; if (heavy) { c3 = hv.c; memcpy(sg, hv.g, sizeof sg); cpl = hv.cpl; heavy = 0; }
+    int i;
+#ifdef HOST
+    if (in_frame)
+    {
+        cpl = frame_cpl;
+        in_frame = 0;
+    }
+    quiet = 0;
+    if (l64)
+    {
+        rip = sv_rip;
+        q[4] = sv_rsp;
+        c3.fl = sv.fl;
+        heavy = 0;
+        return;
+    }
+#endif
+    if (heavy) { c3 = hv.c; memcpy(sg, hv.g, sizeof sg); cpl = hv.cpl; heavy = 0; }
     for (i = 0; i < 8; i++) c3.r[i] = sv.r[i]; c3.ip = sv.ip; c3.fl = sv.fl;
 }
 static int contrib(int n) { return n == 0 || (n >= 10 && n <= 13); }
@@ -392,7 +523,14 @@ static void deliver(void)
     intr(xn, 0, PE && has_err[xn], xe); delivering = 0; ext = 0;
 }
 /* 0-255 from outside */
-static void outside(int n) { int i; for (i = 0; i < 8; i++) sv.r[i] = c3.r[i]; sv.ip = c3.ip; sv.fl = c3.fl; delivering = 1; dn = 32; ext = 1; intr(n, 0, 0, 0); delivering = 0; ext = 0; }
+static void outside(int n)
+{
+    int i;
+#ifdef HOST
+    sv_rip = rip;
+    sv_rsp = q[4];
+#endif
+    for (i = 0; i < 8; i++) sv.r[i] = c3.r[i]; sv.ip = c3.ip; sv.fl = c3.fl; delivering = 1; dn = 32; ext = 1; intr(n, 0, 0, 0); delivering = 0; ext = 0; }
 
 /* ---- far ways ---- */
 static int os, as, ovr;
@@ -450,7 +588,7 @@ static void farto(int sel, u32 ip, int call)
 static void setfl(u32 v, int big)
 {
     u32 m = 0x0dd5; if (cpl == 0) m |= FIOPL; if (cpl <= IOPL || !PE) m |= FI;
-    m |= FNT; if (big && cpu486) m |= 0x40000UL; c3.fl = ((c3.fl & ~m) | (v & m) | 2) & ~FRF;
+    m |= FNT; if (big && cpu486) m |= 0x40000UL; if (big && cpu64) m |= 0x200000UL; c3.fl = ((c3.fl & ~m) | (v & m) | 2) & ~FRF;
 }
 /* after a way out: segments that the outer ring must not have */
 static void strip(void) { int i; for (i = 0; i < 6; i++) if (i != 1 && i != 2 && (sg[i].acc & 0x1c) != 0x1c && sg[i].acc & 0x80 && (sg[i].acc >> 5 & 3) < cpl) nullseg(i, 0); }
@@ -653,6 +791,18 @@ static int vsel(int sel, DESC *d)               /* LAR LSL VERR VERW: may this b
 }
 static void zf(int on) { if (on) c3.fl |= Z; else c3.fl &= ~(u32)Z; }
 static void ring0(void) { if (cpl) gp(0); }
+#ifdef HOST
+#include "long64.h"
+static void tlb64(void)
+{
+    int i;
+    ctag = 0;
+    for (i = 0; i < NTQ; i++)
+    {
+        tr[i].tag = tw[i].tag = 0;
+    }
+}
+#endif
 static void two(void)           /* 0F ... */
 {
     int o = (int)f8(), z = os ? 2 : 1, n, r; u32 v, t, a; DESC d;
@@ -691,13 +841,26 @@ static void two(void)           /* 0F ... */
         r = D_ACC(d) & 31; if (!(r & 16) && (r == 0 || r == 8 || r == 10 || r == 13 || (o == 3 ? r >= 4 && r != 9 && r != 11 : r == 6 || r == 7 || r == 14 || r == 15))) { zf(0); return; }
         zf(1); setr(m_reg, o == 2 ? d.hi & 0xf0ff00UL : d_lim(&d), z); return;
     case 0x06: ring0(); cr0 &= ~8UL; return; case 0x08: case 0x09: ring0(); return;
-    case 0x20: modrm(); ring0(); if (VM) gp(0); switch (m_reg) { case 0: v = cr0; break; case 2: v = cr2; break; case 3: v = cr3; break; default: ud(); v = 0; } c3.r[m_rm] = v; return;
+    case 0x20: modrm(); ring0(); if (VM) gp(0); switch (m_reg) { case 0: v = cr0; break; case 2: v = cr2; break; case 3: v = cr3; break;
+#ifdef HOST
+        case 4: if (cpu64) { v = cr4; break; }      /* or none */
+            /* fall through */
+#endif
+        default: ud(); v = 0; } c3.r[m_rm] = v; return;
     case 0x22:
         modrm(); ring0(); if (VM) gp(0); v = c3.r[m_rm];
         switch (m_reg)
         {
-        case 0: if (v >> 31 && !(v & 1)) gp(0); cr0 = (v & (cpu486 ? 0xe005002fUL : 0x8000000fUL)) | 16; tlb_flush(); if (!PE) cpl = 0; return;
+#ifdef HOST
+        case 0: if (cpu64) { set_cr0(v); return; } if (v >> 31 && !(v & 1)) gp(0);
+#else
+        case 0: if (v >> 31 && !(v & 1)) gp(0);
+#endif
+            cr0 = (v & (cpu486 ? 0xe005002fUL : 0x8000000fUL)) | 16; tlb_flush(); if (!PE) cpl = 0; return;
         case 2: cr2 = v; return; case 3: cr3 = v; tlb_flush(); return;
+#ifdef HOST
+        case 4: if (cpu64) { set_cr4(v); return; } break;
+#endif
         }
         break;
     case 0x21: modrm(); ring0(); c3.r[m_rm] = dr[m_reg]; return; case 0x23: modrm(); ring0(); dr[m_reg] = c3.r[m_rm]; return;
@@ -719,6 +882,9 @@ static void two(void)           /* 0F ... */
     case 0xbd: modrm(); v = ge(z); if (!v) { zf(1); return; } for (n = 31; !(v >> n & 1); n--) ; zf(0); setr(m_reg, (u32)n, z); return;
     case 0xc0: case 0xc1: modrm(); if (o == 0xc0) z = 0; v = ge(z); t = getr(m_reg, z); a = alu386(0, v, t, z); pe(a, z); setr(m_reg, v, z); if (m_mod == 3) pe(a, z); return;
     }
+#ifdef HOST
+    if (cpu64 && newer(o, z)) return;
+#endif
     ud();
 }
 /* LOCK is for few instructions, and only if they change memory */
@@ -767,7 +933,11 @@ static void step(void)
     {
     case 0x06: case 0x0e: case 0x16: case 0x1e: push(c3.s[o >> 3], os); break;
     case 0x07: case 0x1f: v = pop(os); load(o >> 3, (int)v); break; case 0x17: v = peek(0, os); n = os ? 4 : 2; { int b = c3.sbig; load(2, (int)v); if (b) ESP += n; else setr(4, ESP + n, 1); } hold = 1; break;
-    case 0x0f: two(); break;
+    case 0x0f:
+#ifdef HOST
+        rep386 = rep;
+#endif
+        two(); break;
     case 0x27: case 0x2f: { u32 al = EAX & 255, c = c3.fl & 1, a = 0, old = al, s = o == 0x2f ? (u32)-6 : 6; if ((al & 15) > 9 || c3.fl & A) { al += s; a = A; } if (old > 0x99 || c) { al += s * 16; c = 1; } else c = o == 0x2f && a && old < 6; setr(0, al, 0); fl(C | A | S | Z | P, szp386(al, 0) | c | a); break; }
     case 0x37: case 0x3f: { u32 ax = EAX & 0xffff; if ((ax & 15) > 9 || c3.fl & A) { ax = o == 0x37 ? ax + 0x106 : ax - 0x106; fl(C | A, C | A); } else fl(C | A, 0); setr(0, ax & 0xff0f, 1); break; }
     case 0x60: t = ESP; for (n = 0; n < 8; n++) push(n == 4 ? t : c3.r[n], os); break;
@@ -793,7 +963,7 @@ static void step(void)
     case 0x98: if (os) EAX = SX16(EAX); else setr(0, SX8(EAX), 1); break; case 0x99: if (os) EDX = EAX >> 31 ? 0xffffffffUL : 0; else setr(2, EAX & 0x8000 ? 0xffff : 0, 1); break;
     case 0x9a: v = fimm(os ? 2 : 1); n = (int)f16(); farto(n, v, 1); break; case 0xea: v = fimm(os ? 2 : 1); n = (int)f16(); farto(n, v, 0); break;
     case 0x9b: if ((cr0 & 10) == 10) exc(7, 0); break;
-    case 0x9c: if (VM && IOPL < 3) gp(0); push((c3.fl & 0x47fd5UL) | 2, os); break; case 0x9d: if (VM && IOPL < 3) gp(0); v = pop(os); setfl(v, os); break;
+    case 0x9c: if (VM && IOPL < 3) gp(0); push((c3.fl & (cpu64 ? 0x247fd5UL : 0x47fd5UL)) | 2, os); break; case 0x9d: if (VM && IOPL < 3) gp(0); v = pop(os); setfl(v, os); break;
     case 0x9e: fl(0xd5, EAX >> 8); break; case 0x9f: setr(4, (c3.fl & 0xd5) | 2, 0); break;
     case 0xa0: case 0xa1: v = fimm(as ? 2 : 1); setr(0, rs(ovr >= 0 ? ovr : 3, v, z), z); break;
     case 0xa2: case 0xa3: v = fimm(as ? 2 : 1); ws(ovr >= 0 ? ovr : 3, v, EAX, z); break;
@@ -852,6 +1022,10 @@ static void step(void)
 void sys_reset(void)
 {
     int i; cr0 = 16; cr2 = cr3 = 0; gdtb = idtb = ldtb = trb = 0; gdtl = 0; idtl = 0x3ff; ldts = trs = 0; ldtl = trl = 0; trt = 0; cpl = 0; heavy = delivering = ext = hold = bvm = 0; for (i = 0; i < 8; i++) dr[i] = 0;
+#ifdef HOST
+    efer = cr4 = 0; lma = l64 = cs64 = quiet = in_frame = 0; mxcsr = 0x1f80;
+#endif
+   
     for (i = 0; i < 6; i++) { sg[i].lim = 0xffff; sg[i].acc = 0x93; sg[i].g = 0; } c3.big = c3.sbig = 0; c3.fl = 2; fl386 = 0; pm = 0; tlb_flush();
 }
 /* real mode without anything special: the compiler for it may go on */
@@ -866,7 +1040,7 @@ static void leave(void)
     int i;
     for (i = 0; i < 8; i++) { cpu.r[i] = c3.r[i] & 0xffff; hi16[i] = (u16)(c3.r[i] >> 16); }
     for (i = 0; i < 4; i++) cpu.s[i] = c3.s[i];
-    fs16 = c3.s[4]; gs16 = c3.s[5]; cpu.ip = (u16)c3.ip; cpu.fl = (u16)((c3.fl & 0xfd5) | 2); fl386 = c3.fl & 0x47000UL; pm = 0;
+    fs16 = c3.s[4]; gs16 = c3.s[5]; cpu.ip = (u16)c3.ip; cpu.fl = (u16)((c3.fl & 0xfd5) | 2); fl386 = c3.fl & 0x247000UL; pm = 0;
 }
 void sys_enter(void)
 {
@@ -890,7 +1064,32 @@ int sys_run(int n)
 #ifdef FAULTLOG
         { extern u32 hist_[256][3]; extern int hi_; hist_[hi_ & 255][0] = c3.ip; hist_[hi_ & 255][1] = c3.r[0]; hist_[hi_++ & 255][2] = c3.r[4]; }
 #endif
-        left--; step();
+        left--;
+#ifdef HOST
+        if (l64)
+        {
+            sv_rip = rip;
+            sv_rsp = q[4];
+            step64();
+        }
+        else
+        {
+            step();
+        }
+        if (cs64 != l64)
+        {
+            if (cs64)
+            {
+                to_high();
+            }
+            else
+            {
+                to_low();
+            }
+        }
+#else
+        step();
+#endif
         if (sv.fl & FT && c3.fl & FT && !hold) { dr[6] |= 0x4000; outside(1); }
         if (!PE && !core_me && plain()) leave();
     }

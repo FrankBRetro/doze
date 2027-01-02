@@ -544,6 +544,7 @@ int pcrun_make(int megabytes, int cores_)
         return 0;
     }
     use386 = full386 = 1;
+    cpu64 = 1;                                  /* with long mode and SSE2; a system that wants nothing of them does not notice */
     memset(codemap + 0x18000, 1, 0x8000);       /* ROM: see rom_write() */
     conv_kb = 640;
     cores_make(cores_);
